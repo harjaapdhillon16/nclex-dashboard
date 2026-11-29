@@ -99,6 +99,7 @@ async function main() {
     ...((await optional<SeedCaseStudy[]>("./content/nclex-cases", "NCLEX_CASES")) ?? []),
     ...((await optional<SeedCaseStudy[]>("./content/nclex-cases-2", "NCLEX_CASES_2")) ?? []),
     ...((await optional<SeedCaseStudy[]>("./content/nclex-cases-3", "NCLEX_CASES_3")) ?? []),
+    ...((await optional<SeedCaseStudy[]>("./content/cases-45", "CASES_45")) ?? []),
   ];
   for (const cs of cases ?? []) {
     const r = await importCaseStudy(examBySlug[cs.exam], cs, { status: "published", source: "seed" });
@@ -119,6 +120,18 @@ async function main() {
   type CS = { exam: string; category: string; topic: string; title: string; summary: string; body: string; readMinutes: number };
   for (const c of (await optional<CS[]>("./content/cheatsheets", "CHEATSHEETS")) ?? []) {
     mats.push({ exam: c.exam, category: c.category, topic: c.topic, kind: "cheatsheet", title: c.title, summary: c.summary, body: c.body, durationMinutes: c.readMinutes });
+  }
+  // NCLEX-RN 103 Conditions & Topics study guides.
+  type CG = { exam: string; nclexCategory: string; topic: string; title: string; summary: string; body: string; readMinutes: number };
+  for (const [file, name] of [["conditions-103-a", "CONDITIONS_103_A"], ["conditions-103-b", "CONDITIONS_103_B"], ["conditions-103-c", "CONDITIONS_103_C"], ["conditions-103-d", "CONDITIONS_103_D"]] as const) {
+    for (const c of (await optional<CG[]>(`./content/${file}`, name)) ?? []) {
+      mats.push({ exam: c.exam, category: c.nclexCategory, topic: c.topic, kind: "guide", title: c.title, summary: c.summary, body: c.body, durationMinutes: c.readMinutes });
+    }
+  }
+  // Research dossiers for the 45 final case-study topics.
+  type CD = { system: string; category: string; topic: string; title: string; summary: string; researchBodyMarkdown: string };
+  for (const d of (await optional<CD[]>("./content/cases-45", "CASE_DOSSIERS_45")) ?? []) {
+    mats.push({ exam: "nclex-rn", category: d.category, topic: d.topic, kind: "guide", title: `Case Study Research Dossier — ${d.title}`, summary: d.summary, body: d.researchBodyMarkdown, durationMinutes: 10 });
   }
   const labs = await optional<L[]>("./content/materials", "LAB_VALUES");
   const resolvers = new Map<string, TaxonomyResolver>();
