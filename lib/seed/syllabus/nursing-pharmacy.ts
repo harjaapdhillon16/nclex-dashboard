@@ -5,6 +5,7 @@
  * proprietary material.
  */
 import type { SeedTaxonomy } from "../catalog";
+import { MASTER_LIST } from "../../nclex-topics/master-list";
 
 type Kind = SeedTaxonomy["kind"];
 
@@ -283,6 +284,19 @@ const RN_SYSTEMS: SeedTaxonomy[] = [
   ]),
 ];
 
+/** Subjects for the master-list modules that the original seven subjects do not cover (topic names come straight from the master list). */
+const masterTopics = (moduleNo: number) => [...new Set(MASTER_LIST.find((m) => m.no === moduleNo)!.groups.flatMap((g) => g.topics))];
+const RN_MASTER_SUBJECTS: SeedTaxonomy[] = [
+  subject("Gynecologic Health", masterTopics(6)),
+  subject("Community Health", masterTopics(9)),
+  subject("Nutrition and Diet Therapy", masterTopics(10)),
+  subject("Geriatrics", masterTopics(11)),
+  subject("Emergency and Critical Care", masterTopics(12)),
+  subject("Diagnostics and Laboratory Values", masterTopics(13)),
+  subject("Dosage Calculations", masterTopics(14)),
+  subject("Professional, Ethical and Legal Practice", masterTopics(15)),
+];
+
 const NCLEX_RN: SeedTaxonomy[] = [
   subject("Adult Health", RN_ADULT_HEALTH),
   subject("Child Health", RN_CHILD_HEALTH),
@@ -291,6 +305,7 @@ const NCLEX_RN: SeedTaxonomy[] = [
   subject("Mental Health", RN_MENTAL),
   subject("Pharmacology", RN_PHARM),
   subject("Management of Care", RN_MANAGEMENT),
+  ...RN_MASTER_SUBJECTS,
   ...RN_SYSTEMS,
 ];
 

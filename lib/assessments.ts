@@ -51,6 +51,18 @@ export const ASSESSMENTS: AssessmentDef[] = [
   },
 ];
 
+/** The six fixed readiness exams. Each is its own 50-question set (tag `readiness-exam-N`), balanced across the eight client-needs categories. */
+export type ReadinessExamDef = { n: number; title: string; theme: string; level: "Foundation" | "Intermediate" | "Advanced" | "Final"; description: string; questions: number; minutes: number };
+export const READINESS_EXAMS: ReadinessExamDef[] = [
+  { n: 1, title: "Readiness Exam 1", theme: "Foundations check", level: "Foundation", description: "An approachable first checkpoint: core nursing priorities, safety and basic care, mostly easy to moderate items.", questions: 50, minutes: 75 },
+  { n: 2, title: "Readiness Exam 2", theme: "Core competency", level: "Foundation", description: "Everyday clinical reasoning across all eight client-needs categories at moderate difficulty.", questions: 50, minutes: 75 },
+  { n: 3, title: "Readiness Exam 3", theme: "Mixed clinical practice", level: "Intermediate", description: "More multi-step reasoning: complications, medication safety, delegation and prioritization.", questions: 50, minutes: 75 },
+  { n: 4, title: "Readiness Exam 4", theme: "Clinical reasoning", level: "Intermediate", description: "Harder scenarios where several answers look reasonable and you must choose the safest or first action.", questions: 50, minutes: 75 },
+  { n: 5, title: "Readiness Exam 5", theme: "Advanced application", level: "Advanced", description: "Complex clients, trends and next-generation item formats at difficult and advanced level.", questions: 50, minutes: 75 },
+  { n: 6, title: "Readiness Exam 6", theme: "Final readiness check", level: "Final", description: "The hardest set: a final dress rehearsal before test day. Treat it like the real exam.", questions: 50, minutes: 75 },
+];
+export const READINESS_TAG = (n: number) => `readiness-exam-${n}`;
+
 export const ASSESSMENT_BY_KIND = Object.fromEntries(ASSESSMENTS.map((a) => [a.kind, a])) as Record<AssessmentKind, AssessmentDef>;
 
 export const ASSESSMENT_DISCLAIMER =

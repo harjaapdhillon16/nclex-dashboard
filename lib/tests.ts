@@ -30,6 +30,8 @@ export type TestConfig = {
   caseStudyId?: number;
   /** Spread the questions evenly across the selected subjects instead of drawing at random. */
   perSubject?: boolean;
+  /** 1–6: run the fixed readiness exam with this number (questions tagged `readiness-exam-N`). */
+  readinessSet?: number;
 };
 
 /* ------------------------------------------------------------------ */
@@ -132,6 +134,13 @@ export async function createTest(userId: string, exam: Exam, kind: TestKind, cfg
   } else if (kind === "mock") {
     ids = await buildBalanced(exam, userId, exam.mockQuestionCount, !!exam.features?.caseStudies);
     timeLimitSec = exam.durationMinutes * 60;
+  } else if (kind === "readiness" && cfg.readinessSet) {
+    // Fixed exam: every question carrying this exam's tag, in a fresh random order each attempt.
+    const set = Math.trunc(cfg.readinessSet);
+    const rows = await db.select({ id: questions.id }).from(questions).where(and(eq(questions.examId, exam.id), eq(questions.status, "published"), isNull(questions.caseStudyId), sql`${questions.tags} @> ARRAY[${`readiness-exam-${set}`}]::text[]`));
+    ids = shuffle(rows.map((r) => r.id));
+    timeLimitSec = cfg.mode === "tutor" ? null : (cfg.timeLimitMin ?? Math.ceil(ids.length * 1.5)) * 60;
+    name = name ?? `Readiness Exam ${set}`;
   } else if (kind === "diagnostic" || kind === "readiness") {
     ids = await buildBalanced(exam, userId, kind === "diagnostic" ? 30 : 60, false);
     timeLimitSec = cfg.mode === "tutor" ? null : ids.length * 90;

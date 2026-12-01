@@ -15,6 +15,13 @@ Built with Next.js 16, React 19, Tailwind CSS v4, PostgreSQL (Neon) and Drizzle 
 
 Staff (`admin`, `reviewer`) also get **Content admin**: content health per course, the question review queue, bulk import and AI drafts.
 
+## NCLEX-RN topic library and readiness exams
+
+- **Topic library** (`/exam/nclex-rn/topics`): the NCLEX-RN master list in 18 modules (fundamentals, med-surg, mental health, pediatrics, maternity, gynecology, pharmacology, leadership, community, nutrition, geriatrics, emergency/critical care, labs and diagnostics, dosage calculations, ethics/legal, question categories, NGN formats, clinical judgment model). Every topic has a unique, stable Topic ID (`M02-A-005`), its own page with a study brief, a searchable index, and related guides, cheat sheets and practice.
+  - Source of truth: `lib/nclex-topics/master-list.ts` (append-only: IDs come from position). Topics listed in several modules are cross-listed under one canonical ID; see `lib/nclex-topics/index.ts`.
+  - Study briefs live in `lib/nclex-topics/briefs/` (keyed by Topic ID) with a review date and status shown on every topic page. Briefs are drafted against the NCSBN test plan and still need independent clinical review.
+- **Readiness exams 1–6** (`/exam/nclex-rn/assessments`): six fixed 50-question exams (`lib/seed/content/nclex-readiness-N.ts`, tag `readiness-exam-N`), balanced across the eight client-needs categories and rising in difficulty. Load them with `npm run db:seed`.
+
 ## Run it
 
 ```bash

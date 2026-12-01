@@ -77,6 +77,8 @@ async function main() {
   const sources: [string, string][] = [
     ["./content/nclex-a", "NCLEX_A"],
     ["./content/nclex-b", "NCLEX_B"],
+    // Six fixed readiness exams (50 questions each, tagged readiness-exam-N).
+    ...[1, 2, 3, 4, 5, 6].map((n) => [`./content/nclex-readiness-${n}`, `READINESS_${n}`] as [string, string]),
     ["./content/clinical-exams", "CLINICAL_EXAMS"],
     ["./content/academic-exams", "ACADEMIC_EXAMS"],
     ...STARTER_FILES.map(([file, suffix]) => [`./content/starter/${file}`, `STARTER_QUESTIONS_${suffix}`] as [string, string]),

@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { exams, questions } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import {
+  READINESS_EXAMS,
   ASSESSMENTS,
   ASSESSMENT_DISCLAIMER,
   assessmentHistory,
@@ -34,6 +35,10 @@ export default async function AssessmentsPage({ params }: { params: Promise<{ sl
     .select({ bankSize: sql<number>`count(*)::int` })
     .from(questions)
     .where(and(eq(questions.examId, exam.id), eq(questions.status, "published")));
+  const setCounts = await db.execute<{ tag: string; n: number }>(
+    sql`SELECT t AS tag, count(*)::int AS n FROM questions, unnest(tags) t WHERE exam_id = ${exam.id} AND status = 'published' AND case_study_id IS NULL AND t LIKE 'readiness-exam-%' GROUP BY t`,
+  );
+  const setSize = new Map(setCounts.rows.map((r) => [r.tag, Number(r.n)]));
   const history = await assessmentHistory(user.id, exam.id);
   const latest = history.at(-1);
   const previous = history.at(-2);
@@ -194,6 +199,84 @@ export default async function AssessmentsPage({ params }: { params: Promise<{ sl
                     <input type="hidden" name="count" value={String(count)} />
                     <button type="submit" disabled={disabled} className="btn btn-secondary">
                       Untimed practice
+                    </button>
+                  </form>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* The six readiness exams */}
+      <section className="space-y-3">
+        <SectionHeading title="Readiness exams 1–6" caption="Six fixed 50-question exams, each balanced across the eight client-needs categories and a little harder than the last" />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {READINESS_EXAMS.map((r) => {
+            const size = setSize.get(`readiness-exam-${r.n}`) ?? 0;
+            const attempts = history.filter((h) => h.name === r.title);
+            const best = attempts.length ? Math.max(...attempts.map((h) => h.percent)) : null;
+            const last = attempts.at(-1);
+            const ready = size >= 10;
+            return (
+              <div key={r.n} className="panel panel-pad flex flex-col justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="chip font-semibold">
+                      <Target className="h-3.5 w-3.5 text-accent" />
+                      {r.level}
+                    </span>
+                    {best !== null && (
+                      <span className="text-[11px] muted">
+                        Best <strong className="text-foreground">{Math.round(best)}%</strong>
+                        {attempts.length > 1 ? ` · ${attempts.length} attempts` : ""}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-lg font-bold">
+                    {r.title}
+                    <span className="block text-xs font-semibold text-accent">{r.theme}</span>
+                  </h3>
+                  <p className="text-sm muted">{r.description}</p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs muted">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5" />
+                      {size || r.questions} questions · {r.minutes} min
+                    </span>
+                    {last && (
+                      <span>
+                        Last: <strong className="text-foreground">{Math.round(last.percent)}%</strong>
+                      </span>
+                    )}
+                  </div>
+                  {!ready && (
+                    <p className="flex gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      This exam&apos;s questions have not been loaded into the bank yet.
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <form action={startCustomTestAction}>
+                    <input type="hidden" name="examSlug" value={exam.slug} />
+                    <input type="hidden" name="kind" value="readiness" />
+                    <input type="hidden" name="readinessSet" value={String(r.n)} />
+                    <input type="hidden" name="mode" value="exam" />
+                    <input type="hidden" name="count" value={String(size || r.questions)} />
+                    <input type="hidden" name="timeLimitMin" value={String(r.minutes)} />
+                    <button type="submit" disabled={!ready} className="btn btn-primary">
+                      <Play className="h-4 w-4 fill-current" />
+                      Start timed
+                    </button>
+                  </form>
+                  <form action={startCustomTestAction}>
+                    <input type="hidden" name="examSlug" value={exam.slug} />
+                    <input type="hidden" name="kind" value="readiness" />
+                    <input type="hidden" name="readinessSet" value={String(r.n)} />
+                    <input type="hidden" name="mode" value="tutor" />
+                    <input type="hidden" name="count" value={String(size || r.questions)} />
+                    <button type="submit" disabled={!ready} className="btn btn-secondary">
+                      Tutor mode
                     </button>
                   </form>
                 </div>
