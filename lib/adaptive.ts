@@ -14,54 +14,120 @@ export type CatState = {
   categoryCounts: Record<string, number>;
   done: boolean;
   decision?: "above" | "below" | "undetermined";
+  /** Items presented so far, scored or not. Older saved states omit it; fall back to history.length. */
+  asked?: number;
+  /** Every item shown (scored and unscored), so none repeats. */
+  seen?: number[];
+  /** 1-based item numbers that are unscored pretest items (the real exam embeds 15 of these). They never move the ability estimate. */
+  pretest?: number[];
+  /** Why the exam ended. */
+  stop?: "confidence" | "max-length" | "time" | "pool";
 };
+
+export const askedCount = (s: CatState) => s.asked ?? s.history.length;
+export const seenIds = (s: CatState) => s.seen ?? s.history.map((h) => h.qid);
+/** True when the item about to be answered (the next one) is an unscored pretest item. */
+export const nextIsPretest = (s: CatState) => Boolean(s.pretest?.includes(askedCount(s) + 1));
 
 const p = (theta: number, b: number) => 1 / (1 + Math.exp(-(theta - b)));
 
-export function initCat(min: number, max: number, passingStandard = 0): CatState {
-  return { theta: 0, se: 99, passingStandard, min, max, history: [], categoryCounts: {}, done: false };
+export function initCat(min: number, max: number, passingStandard = 0, opts: { pretest?: number[] } = {}): CatState {
+  return { theta: 0, se: 99, passingStandard, min, max, history: [], categoryCounts: {}, done: false, asked: 0, seen: [], pretest: opts.pretest };
 }
 
-/** Update ability with a Newton-Raphson MLE step (bounded), falling back to a gentle step while responses are all-correct/all-wrong. */
-export function updateCat(state: CatState, qid: number, difficulty: string, x: number, category?: string): CatState {
-  const b = DIFFICULTY_B[difficulty] ?? 0;
-  const history = [...state.history, { qid, b, x }];
-  const allSame = history.every((h) => h.x === history[0].x);
-  let theta = state.theta;
-  if (allSame) {
-    theta += x ? 0.6 : -0.6;
-  } else {
-    for (let i = 0; i < 20; i++) {
-      let g = 0;
-      let info = 0;
-      for (const h of history) {
-        const ph = p(theta, h.b);
-        g += h.x - ph;
-        info += ph * (1 - ph);
-      }
-      const step = g / Math.max(info, 1e-6);
-      theta += Math.max(-1, Math.min(1, step));
-      if (Math.abs(step) < 1e-3) break;
-    }
+/** Random distinct pretest positions inside [from, to] (1-based item numbers). */
+export function pickPretestPositions(count: number, from: number, to: number): number[] {
+  const pool: number[] = [];
+  for (let i = Math.max(1, from); i <= to; i++) pool.push(i);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
   }
-  theta = Math.max(-4, Math.min(4, theta));
-  const info = history.reduce((a, h) => a + p(theta, h.b) * (1 - p(theta, h.b)), 0);
-  const se = 1 / Math.sqrt(Math.max(info, 1e-6));
-  const categoryCounts = { ...state.categoryCounts };
-  if (category) categoryCounts[category] = (categoryCounts[category] ?? 0) + 1;
+  return pool.slice(0, Math.min(count, pool.length)).sort((a, b) => a - b);
+}
 
-  const n = history.length;
-  const confident = Math.abs(theta - state.passingStandard) > 1.96 * se;
+/** Maximum-likelihood ability from a response history (bounded Newton–Raphson). */
+function mle(history: { b: number; x: number }[], start: number): number {
+  if (!history.length) return start;
+  const allSame = history.every((h) => h.x === history[0].x);
+  let theta = start;
+  if (allSame) return Math.max(-4, Math.min(4, theta + (history[0].x ? 0.6 : -0.6)));
+  for (let i = 0; i < 20; i++) {
+    let g = 0;
+    let info = 0;
+    for (const h of history) {
+      const ph = p(theta, h.b);
+      g += h.x - ph;
+      info += ph * (1 - ph);
+    }
+    const step = g / Math.max(info, 1e-6);
+    theta += Math.max(-1, Math.min(1, step));
+    if (Math.abs(step) < 1e-3) break;
+  }
+  return Math.max(-4, Math.min(4, theta));
+}
+const seOf = (history: { b: number }[], theta: number) => 1 / Math.sqrt(Math.max(history.reduce((a, h) => a + p(theta, h.b) * (1 - p(theta, h.b)), 0), 1e-6));
+
+/**
+ * Ability path after each scored item, with the 95% confidence band. Used for the results chart.
+ * (Recomputed from the history so nothing extra has to be stored.)
+ */
+export function abilityTrajectory(state: CatState): { n: number; theta: number; lo: number; hi: number }[] {
+  const out: { n: number; theta: number; lo: number; hi: number }[] = [];
+  let theta = 0;
+  for (let i = 1; i <= state.history.length; i++) {
+    const h = state.history.slice(0, i);
+    const t = h.every((x) => x.x === h[0].x) ? Math.max(-4, Math.min(4, theta + (h[i - 1].x ? 0.6 : -0.6))) : mle(h, theta);
+    theta = t;
+    const se = seOf(h, t);
+    out.push({ n: i, theta: t, lo: t - 1.96 * se, hi: t + 1.96 * se });
+  }
+  return out;
+}
+
+/**
+ * The real exam's run-out-of-time rule: if time expires after the minimum length but before a stopping rule fired,
+ * the decision uses the final ability estimate from the last 60 scored items only.
+ */
+export function timeoutDecision(state: CatState): { decision: "above" | "below"; theta: number; se: number; incomplete: boolean } {
+  const asked = askedCount(state);
+  const last = state.history.slice(-60);
+  const theta = mle(last, state.theta);
+  const se = seOf(last, theta);
+  if (asked < state.min) return { decision: "below", theta, se, incomplete: true };
+  return { decision: theta > state.passingStandard ? "above" : "below", theta, se, incomplete: false };
+}
+
+/**
+ * Record one answer. `scored = false` marks an unscored pretest item: it counts toward the exam length
+ * and is never shown again, but it does not move the ability estimate.
+ */
+export function updateCat(state: CatState, qid: number, difficulty: string, x: number, category?: string, scored = true): CatState {
+  const b = DIFFICULTY_B[difficulty] ?? 0;
+  const asked = askedCount(state) + 1;
+  const seen = [...seenIds(state), qid];
+  const history = scored ? [...state.history, { qid, b, x }] : state.history;
+  const theta = scored ? mle(history, state.theta) : state.theta;
+  const se = history.length ? seOf(history, theta) : state.se;
+  const categoryCounts = { ...state.categoryCounts };
+  if (category && scored) categoryCounts[category] = (categoryCounts[category] ?? 0) + 1;
+
+  // Stopping rules, in the order the real exam applies them (length is counted in all items, scored or not):
+  //  1) 95% confidence rule after the minimum length, 2) maximum length. (Time-out is applied when the clock expires.)
+  const confident = history.length > 0 && Math.abs(theta - state.passingStandard) > 1.96 * se;
   let done = false;
   let decision: CatState["decision"];
-  if (n >= state.max) {
+  let stop: CatState["stop"];
+  if (asked >= state.min && confident) {
     done = true;
-    decision = confident ? (theta > state.passingStandard ? "above" : "below") : theta > state.passingStandard ? "above" : "below";
-  } else if (n >= state.min && confident) {
+    stop = "confidence";
+    decision = theta > state.passingStandard ? "above" : "below";
+  } else if (asked >= state.max) {
     done = true;
+    stop = "max-length";
     decision = theta > state.passingStandard ? "above" : "below";
   }
-  return { ...state, theta, se, history, categoryCounts, done, decision };
+  return { ...state, theta, se, history, asked, seen, categoryCounts, done, decision, stop };
 }
 
 /** Pick the next item: most under-represented category vs blueprint weight, then closest difficulty to theta. */
@@ -70,11 +136,11 @@ export function pickNext<T extends { id: number; difficulty: string; categoryId:
   pool: T[],
   weights: Record<string, number>,
 ): T | null {
-  const used = new Set(state.history.map((h) => h.qid));
+  const used = new Set(seenIds(state));
   const avail = pool.filter((q) => !used.has(q.id));
   if (!avail.length) return null;
   const totalW = Object.values(weights).reduce((a, b) => a + b, 0) || 1;
-  const n = state.history.length + 1;
+  const n = askedCount(state) + 1;
   const deficit = (cat: string) => (weights[cat] ?? 0) / totalW * n - (state.categoryCounts[cat] ?? 0);
   const cats = [...new Set(avail.map((q) => String(q.categoryId)))].sort((a, b) => deficit(b) - deficit(a));
   const target = cats[0];

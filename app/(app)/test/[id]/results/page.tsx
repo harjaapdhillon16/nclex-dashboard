@@ -21,6 +21,8 @@ import type { Bucket, Estimate } from "@/lib/scoring";
 import { NCJMM_LABELS, QUESTION_TYPE_LABELS, type NcjmmStep, type QuestionType } from "@/lib/questions/types";
 import { startCustomTestAction } from "../../../actions";
 import { ResultsReviewClient } from "./results-client";
+import { CatReport } from "@/components/cat-report";
+import type { CatState } from "@/lib/adaptive";
 
 export default async function TestResultsPage({
   params,
@@ -201,7 +203,9 @@ export default async function TestResultsPage({
         </div>
       </div>
 
-      {prepLevel && (
+      {test.adaptive != null ? <CatReport state={test.adaptive as CatState} minutes={test.timeLimitSec ? test.timeLimitSec / 60 : undefined} /> : null}
+
+      {prepLevel && test.adaptive == null && (
         <section className="panel panel-pad flex flex-col gap-3 border-accent/40 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-accent">Assessment result</div>

@@ -18,7 +18,7 @@ export function ExamInstructions({
     ["Format", adaptive ? "Computerized adaptive test (CAT): each item is selected from your previous answer." : "Fixed test: the questions are selected before you begin."],
     ["Length", items],
     ...(minutes ? [["Time", `${minutes} minutes. The clock starts when the test opens and submits automatically when it reaches zero.`]] : []),
-    ["Navigation", adaptive ? "One item at a time. Past CAT items cannot be changed; flag an item if you want to revisit it in the review list." : "Use Previous, Next and Navigate to move between items before submitting."],
+    ["Navigation", adaptive ? "One item at a time. Past CAT items cannot be reviewed or changed, and the item number and total are never shown, as on the real exam." : "Use Previous, Next and Navigate to move between items before submitting."],
     ["Feedback", "No answers or rationales are shown during the exam. The full report appears after submission."],
     ["Tools", "Calculator, lab values and a personal note are available from the toolbar when the course enables them."],
     ["Submission", "Use End exam or the final Next/Finish control. You will be asked to confirm before the test is scored."],

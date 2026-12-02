@@ -52,7 +52,7 @@ export type ExamInstructionsConfig = { readiness: string; mock: string };
 
 const DEFAULT_INSTRUCTIONS: ExamInstructionsConfig = {
   readiness:
-    "You have one item at a time. The CAT selects the next item from your response; past items cannot be changed. Flag an item if you want to revisit it in the review list. The clock runs continuously and submits automatically at zero.",
+    "You see one item at a time. The CAT selects the next item from your response; past items cannot be reviewed or changed, and, as on the real NCLEX, the exam never shows which item you are on or how many remain. The clock runs continuously and submits automatically at zero.",
   mock:
     "Answer every item. You can move between items with Previous and Next, flag items for review, and submit when you are ready. The clock runs continuously and submits automatically at zero.",
 };

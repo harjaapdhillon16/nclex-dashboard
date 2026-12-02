@@ -6,7 +6,7 @@ import type { TestKind } from "@/lib/db/schema";
 import { grade, isAnswered, shuffleContent } from "@/lib/questions/grade";
 import type { QuestionResponse, QuestionType, CaseSection } from "@/lib/questions/types";
 import { estimate, type Bucket, type Breakdown } from "@/lib/scoring";
-import { DIFFICULTY_B, initCat, updateCat, pickNext, readinessFromTheta, type CatState } from "@/lib/adaptive";
+import { DIFFICULTY_B, initCat, updateCat, pickNext, readinessFromTheta, nextIsPretest, askedCount, seenIds, pickPretestPositions, timeoutDecision, type CatState } from "@/lib/adaptive";
 import { getReadinessConfig, READINESS_CAT } from "@/lib/access";
 import type { ScoringModel } from "@/lib/seed/catalog";
 
@@ -137,15 +137,15 @@ export async function createTest(userId: string, exam: Exam, kind: TestKind, cfg
     timeLimitSec = exam.durationMinutes * 60;
   } else if (kind === "readiness" && cfg.adaptive) {
     // The flagship readiness examination: a five-hour CAT that runs 85–150 items.
-    // Two NGN case studies open the exam (progressive exhibits, 5–6 linked items each);
-    // the adaptive engine then selects standalone items from the response history.
+    // Like the real NCLEX-RN it contains three NGN unfolding case studies (6 linked items each) and 15 unscored
+    // pretest items; the case studies open the exam and the adaptive engine then selects standalone items.
     const readiness = await getReadinessConfig();
-    const caseBlocks = await pickCaseQuestionIds(exam, { count: 0, mode: "exam" }, 2);
+    const caseBlocks = await pickCaseQuestionIds(exam, { count: 0, mode: "exam" }, 3);
     const caseIds = caseBlocks.flat();
     const pool = await db.select({ id: questions.id, difficulty: questions.difficulty, categoryId: questions.categoryId }).from(questions).where(baseConds(exam, { ...cfg, count: 0 }, userId));
     const maxQ = Math.min(readiness.max, pool.length + caseIds.length);
     const minQ = Math.min(readiness.min, maxQ);
-    adaptive = initCat(minQ, maxQ, (exam.scoring as { passingStandard?: number }).passingStandard ?? 0);
+    adaptive = initCat(minQ, maxQ, (exam.scoring as { passingStandard?: number }).passingStandard ?? 0, { pretest: pickPretestPositions(15, caseIds.length + 1, minQ) });
     const weights = await categoryWeights(exam);
     const first = pickNext(adaptive, pool, weights);
     ids = [...caseIds, ...(first ? [first.id] : [])];
@@ -229,12 +229,17 @@ async function categoryWeights(exam: Exam) {
  */
 async function pickNextFromDb(state: CatState, exam: Exam, cfg: TestConfig, userId: string): Promise<Q | null> {
   const weights = await categoryWeights(exam);
-  const used = state.history.map((h) => h.qid);
+  const used = seenIds(state);
   const totalW = Object.values(weights).reduce((a, b) => a + b, 0) || 1;
-  const n = state.history.length + 1;
+  const n = askedCount(state) + 1;
   const deficit = (cat: string) => ((weights[cat] ?? 0) / totalW) * n - (state.categoryCounts[cat] ?? 0);
   const ordered = Object.keys(weights).sort((a, b) => deficit(b) - deficit(a));
   const notUsed = used.length ? notInArray(questions.id, used) : undefined;
+  if (nextIsPretest(state)) {
+    // Unscored pretest item: any unseen standalone question, chosen at random (it does not depend on ability).
+    const [pre] = await db.select().from(questions).where(and(baseConds(exam, { ...cfg, pool: "all", count: 0 }, userId), notUsed)).orderBy(sql`random()`).limit(1);
+    if (pre) return pre;
+  }
   for (const cat of ordered) {
     const categoryId = Number(cat);
     if (!Number.isFinite(categoryId)) continue;
@@ -444,7 +449,9 @@ export async function saveAnswer(userId: string, testId: number, questionId: num
 
     // adaptive: update ability and append next item
     if (cfg.adaptive && t.adaptive) {
-      let state = updateCat(t.adaptive as CatState, q.id, q.difficulty, (patch.maxScore ?? 1) > 0 && (patch.score ?? 0) / (patch.maxScore ?? 1) >= 0.999 ? 1 : 0, String(q.categoryId));
+      const before = t.adaptive as CatState;
+      // Unscored pretest items count toward the length but never move the ability estimate.
+      let state = updateCat(before, q.id, q.difficulty, (patch.maxScore ?? 1) > 0 && (patch.score ?? 0) / (patch.maxScore ?? 1) >= 0.999 ? 1 : 0, String(q.categoryId), !nextIsPretest(before));
       const cachedExam = examCache.get(t.examId);
       const exam = cachedExam && Date.now() - cachedExam.at < 60_000 ? cachedExam.exam : (await db.select().from(exams).where(eq(exams.id, t.examId)))[0]!;
       if (!cachedExam || Date.now() - cachedExam.at >= 60_000) examCache.set(t.examId, { at: Date.now(), exam });
@@ -460,7 +467,7 @@ export async function saveAnswer(userId: string, testId: number, questionId: num
           ids = [...ids, next.id];
           await db.insert(testAnswers).values({ testId, userId, questionId: next.id, position: ids.length - 1 });
           appended = sanitize(next, new Map(), cfg.randomizeOptions !== false, t.id * 7919 + next.id);
-        } else state = { ...state, done: true, decision: state.decision ?? (state.theta > state.passingStandard ? "above" : "below") };
+        } else state = { ...state, done: true, stop: "pool", decision: state.decision ?? (state.theta > state.passingStandard ? "above" : "below") };
       }
       adaptiveState = state;
       adaptiveIds = ids;
@@ -583,10 +590,20 @@ export async function finishTest(userId: string, testId: number, elapsedSec?: nu
   const sectionKey = exam.axes.includes("category") ? bd.category : Object.keys(bd.category).length ? bd.category : bd.subject;
   const est = estimate(model, percent / 100, { difficultyWeighted: wMax ? wPts / wMax : undefined, sections: sectionKey, productive });
   if (t.adaptive) {
-    const s = t.adaptive as CatState;
+    let s = t.adaptive as CatState;
+    if (!s.done) {
+      // Ended by the student or by the clock before a stopping rule fired: apply the run-out-of-time rule
+      // (decision from the last 60 scored items; fewer than the minimum length is an incomplete exam).
+      const td = timeoutDecision(s);
+      s = { ...s, done: true, decision: td.decision, stop: "time", theta: td.theta, se: td.se };
+      await db.update(tests).set({ adaptive: s }).where(eq(tests.id, testId));
+    }
     const r = readinessFromTheta(s.theta, s.se, s.passingStandard);
-    est.detail = `Adaptive simulation: ${s.history.length} items, ability estimate ${s.theta.toFixed(2)} (SE ${s.se.toFixed(2)}). ${s.decision === "above" ? "Performance stayed above" : "Performance stayed below"} the simulated passing standard — estimated likelihood ${(r.probability * 100).toFixed(0)}%. Educational simulation only.`;
-    est.headline = `${r.level} readiness`;
+    const asked = askedCount(s);
+    const short = asked < s.min;
+    const why = s.stop === "confidence" ? `ended at item ${asked} because the engine was 95% confident of the outcome` : s.stop === "max-length" ? `reached the ${s.max}-item maximum` : s.stop === "pool" ? "ran out of eligible questions" : short ? `ended early at item ${asked}, below the ${s.min}-item minimum, so the exam is incomplete` : `ended by the clock at item ${asked}; the run-out-of-time rule used your last 60 scored items`;
+    est.detail = `Adaptive simulation: ${asked} items (${s.history.length} scored, ${asked - s.history.length} unscored pretest) — ${why}. Ability estimate ${s.theta.toFixed(2)} (SE ${s.se.toFixed(2)}). ${s.decision === "above" ? "Performance stayed above" : "Performance stayed below"} the simulated passing standard — estimated likelihood ${(r.probability * 100).toFixed(0)}%. Educational simulation only.`;
+    est.headline = short ? "Incomplete exam" : `${r.level} readiness`;
   }
   const topics = Object.entries(bd.topic).map(([name, b]) => ({ name, pct: b.max ? b.points / b.max : b.correct / b.total, total: b.total }));
   const weak = topics.filter((x) => x.pct < 0.65).sort((a, b) => a.pct - b.pct).slice(0, 5);

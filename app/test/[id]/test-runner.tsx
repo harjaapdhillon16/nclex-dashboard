@@ -428,9 +428,11 @@ export function TestRunnerClient({
   const contextNode = hasContext ? (
     <div className="space-y-3">
       <div className="text-[15px] leading-snug">
-        <div className="font-bold">
-          Item {idx + 1} of {items.length}
-        </div>
+        {!initialTest.adaptive && (
+          <div className="font-bold">
+            Item {idx + 1} of {items.length}
+          </div>
+        )}
         {activeCase && (
           <p>
             <span className="font-semibold">{activeCase.title}.</span> {activeCase.summary}
@@ -511,7 +513,7 @@ export function TestRunnerClient({
   // The question itself: stem + answer controls, flat like a real exam screen.
   const questionNode = (
     <div className="space-y-5">
-      {!hasContext && (
+      {!hasContext && !initialTest.adaptive && (
         <div className="text-[15px] font-bold">
           Item {idx + 1} of {items.length}
         </div>
@@ -622,10 +624,12 @@ export function TestRunnerClient({
             >
               {hideTimer ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
             </button>
-            <span className="whitespace-nowrap">
-              {isReadinessExam ? "Item" : "Question"} {idx + 1}
-              {isReadinessExam && initialTest.adaptive ? <span className="ml-1 hidden text-white/60 sm:inline">/ 85–150</span> : null}
-            </span>
+            {/* A real NCLEX never shows which item you are on or how many there are. */}
+            {!initialTest.adaptive && (
+              <span className="whitespace-nowrap">
+                {isReadinessExam ? "Item" : "Question"} {idx + 1}
+              </span>
+            )}
           </div>
         </div>
         {!initialTest.adaptive && (
@@ -758,10 +762,8 @@ export function TestRunnerClient({
                   <LogOut className="h-4 w-4" />
                   End exam
                 </button>
-                {isReadinessExam && (
-                  <span className="ml-2 hidden text-[11px] text-white/55 sm:inline">
-                    {initialTest.adaptive ? "85–150 adaptive items · 5-hour limit" : "Answers are saved as you go"}
-                  </span>
+                {isReadinessExam && !initialTest.adaptive && (
+                  <span className="ml-2 hidden text-[11px] text-white/55 sm:inline">Answers are saved as you go</span>
                 )}
               </>
             ) : (
@@ -809,13 +811,6 @@ export function TestRunnerClient({
                   <span className="hidden sm:inline">Navigate</span>
                 </button>
               </>
-            )}
-            {initialTest.adaptive && (
-              <button type="button" onClick={() => navDialogRef.current?.showModal()} className={footBtn}>
-                <Compass className="h-4 w-4" />
-                <span className="hidden sm:inline">Review</span>
-                {markedCount > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[10px] font-bold text-slate-950">{markedCount}</span>}
-              </button>
             )}
 
             {adaptivePending ? (
@@ -1119,6 +1114,7 @@ export function TestRunnerClient({
           <h2 id="confirm-submit-title" className="text-lg font-bold">
             {isReadinessExam ? "Submit readiness examination?" : `Submit ${initialTest.name}?`}
           </h2>
+          {!initialTest.adaptive && (
           <div className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-3 text-center text-xs">
             <div>
               <div className="text-base font-bold text-emerald-600">{answeredCount}</div>
@@ -1133,10 +1129,10 @@ export function TestRunnerClient({
               <div className="muted">Marked</div>
             </div>
           </div>
-          {isReadinessExam && initialTest.adaptive && items.length < 85 && (
+          )}
+          {initialTest.adaptive && (
             <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-800 dark:text-amber-200">
-              This CAT has only {items.length} of the required minimum 85 items. Submitting now ends the simulation early and the
-              readiness estimate will be less reliable.
+              If you end the exam now, it stops here. An exam ended before the minimum length is reported as incomplete.
             </p>
           )}
           <p className="text-xs muted">

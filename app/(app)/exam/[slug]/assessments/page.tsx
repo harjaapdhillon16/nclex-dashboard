@@ -91,7 +91,7 @@ export default async function AssessmentsPage({ params }: { params: Promise<{ sl
                 { icon: Layers3, value: `${readiness.min}–${readiness.max}`, label: "adaptive items" },
                 { icon: Timer, value: `${(readiness.minutes / 60).toFixed(readiness.minutes % 60 === 0 ? 0 : 1)} hours`, label: "exam clock" },
                 { icon: Target, value: "8", label: "client-needs areas" },
-                { icon: ShieldCheck, value: "NGN", label: "case-format items" },
+                { icon: ShieldCheck, value: "3", label: "NGN case studies" },
               ].map((s) => (
                 <div key={s.label} className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
                   <s.icon className="mb-1 h-4 w-4 text-[#9cc4ff]" />
@@ -101,18 +101,14 @@ export default async function AssessmentsPage({ params }: { params: Promise<{ sl
               ))}
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <form action={startCustomTestAction}>
-                <input type="hidden" name="examSlug" value={exam.slug} />
-                <input type="hidden" name="kind" value="readiness" />
-                <input type="hidden" name="mode" value="exam" />
-                <input type="hidden" name="adaptive" value="true" />
-                <input type="hidden" name="count" value={String(readiness.max)} />
-                <input type="hidden" name="timeLimitMin" value={String(readiness.minutes)} />
-                <button type="submit" disabled={bankSize < readiness.min} className="btn w-full bg-white font-bold text-[#0b2447] hover:bg-[#eaf2ff] sm:w-auto">
-                  <Play className="h-4 w-4 fill-current" />
-                  Start {readiness.minutes / 60}-hour readiness exam
-                </button>
-              </form>
+              <Link
+                href={`/exam/${exam.slug}/assessments/cat`}
+                aria-disabled={bankSize < readiness.min}
+                className={`btn w-full bg-white font-bold text-[#0b2447] hover:bg-[#eaf2ff] sm:w-auto ${bankSize < readiness.min ? "pointer-events-none opacity-60" : ""}`}
+              >
+                <Play className="h-4 w-4 fill-current" />
+                Review rules &amp; start the {readiness.minutes / 60}-hour exam
+              </Link>
               <span className="inline-flex items-center gap-2 text-[11px] text-white/60">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
                 No feedback until the end · result report with rationales
@@ -133,8 +129,8 @@ export default async function AssessmentsPage({ params }: { params: Promise<{ sl
             <ol className="mt-4 space-y-3 text-xs text-white/70">
               {[
                 ["01", "Every item is chosen from your previous answer and targets your estimated ability."],
-                ["02", `The test never ends before ${readiness.min} items and caps at ${readiness.max} items or ${readiness.minutes / 60} hours.`],
-                ["03", "Items rotate across all eight client-needs categories, not just your strongest area."],
+                ["02", `It never ends before ${readiness.min} items. After that it stops once you are 95% confident above or below the passing standard, at ${readiness.max} items, or when ${readiness.minutes / 60} hours are up.`],
+                ["03", "Three NGN case studies open the exam, then items rotate across all eight client-needs categories, with 15 unscored pretest items hidden in the mix."],
                 ["04", "At the end you get a pass-likelihood estimate, category scores and a 7-day study plan."],
               ].map(([n, text]) => (
                 <li key={n} className="flex gap-3">
@@ -160,6 +156,54 @@ export default async function AssessmentsPage({ params }: { params: Promise<{ sl
           adaptive
           notes={instructions.readiness}
         />
+      )}
+
+      {exam.slug === "nclex-rn" && (
+        <section className="grid gap-4 lg:grid-cols-5" aria-label="How the real NCLEX-RN works">
+          <div className="panel panel-pad space-y-4 lg:col-span-3">
+            <SectionHeading title="How an NCLEX-RN appointment works" caption="The simulation follows the same flow, minus the testing centre" />
+            <ol className="relative space-y-4 border-l border-border pl-5">
+              {[
+                ["Tutorial and rules", "You read how the exam works, then start. Our rules page asks you to confirm before the clock begins."],
+                ["Case studies", "Three unfolding NGN cases appear, six linked items each, with new chart tabs revealed as the patient changes."],
+                ["Adaptive items", `Each answer selects the next item. After ${readiness.min} items the engine checks, after every answer, whether you are clearly above or below the standard.`],
+                ["The decision", `The exam stops at 95% confidence, at ${readiness.max} items, or when ${readiness.minutes / 60} hours are up. Running to ${readiness.max} items just means your ability was close to the standard.`],
+                ["Your report", "You get the outcome, why it stopped, an ability chart, category scores, rationales and a 7-day plan."],
+              ].map(([t, d], i) => (
+                <li key={t} className="relative">
+                  <span className="absolute -left-[1.85rem] flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[10px] font-bold text-white">{i + 1}</span>
+                  <div className="text-sm font-bold">{t}</div>
+                  <p className="text-xs leading-relaxed muted">{d}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="panel panel-pad space-y-3 lg:col-span-2">
+            <SectionHeading title="Real exam vs. this simulation" />
+            <div className="grid grid-cols-[6.5rem_1fr_1fr] gap-2 border-b border-border pb-2 text-[10px] font-bold uppercase tracking-wide faint">
+              <span />
+              <span>Real NCLEX-RN</span>
+              <span>Simulation</span>
+            </div>
+            <dl className="divide-y divide-border text-xs">
+              {[
+                ["Length", `85–150 items`, `${readiness.min}–${readiness.max} items`],
+                ["Unscored pretest", "15 items", "15 items"],
+                ["Case studies", "3 unfolding cases", "3 unfolding cases"],
+                ["Time limit", "5 hours", `${readiness.minutes / 60} hours`],
+                ["Changing answers", "Not allowed", "Not allowed"],
+                ["Stopping rules", "95% confidence, max length, time", "Same three rules"],
+                ["Scoring engine", "NCSBN algorithm (private)", "Educational Rasch model"],
+              ].map(([k, a, b]) => (
+                <div key={k} className="grid grid-cols-[6.5rem_1fr_1fr] gap-2 py-2">
+                  <dt className="font-semibold">{k}</dt>
+                  <dd className="muted">{a}</dd>
+                  <dd className="font-medium">{b}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
       )}
 
       {/* Where you stand */}
