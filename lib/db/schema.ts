@@ -20,6 +20,8 @@ export const users = pgTable("users", {
   emailVerifiedAt: timestamp("email_verified_at"),
   status: text("status").notNull().default("active"), // active | suspended
   subscriptionStatus: text("subscription_status").notNull().default("free"),
+  /** End of the 7-day free study pass. Null for accounts created before trials existed. */
+  trialEndsAt: timestamp("trial_ends_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   lastLoginAt: timestamp("last_login_at"),
 }, (t) => [uniqueIndex("users_email_idx").on(t.email)]);
@@ -128,6 +130,7 @@ export const questions = pgTable("questions", {
   tags: text("tags").array().notNull().default([]),
   references: text("references"),
   imageUrl: text("image_url"),
+  imageUrls: text("image_urls").array().notNull().default([]),
   status: text("status").$type<QuestionStatus>().notNull().default("draft"),
   source: text("source").notNull().default("manual"), // manual | ai | import | seed
   contentHash: text("content_hash"),

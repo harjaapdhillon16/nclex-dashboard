@@ -92,6 +92,10 @@ export default async function CreateTestPage({
           </Link>
           .
         </p>
+        <p className="text-xs">
+          <strong>{poolTotals.all.toLocaleString()} questions</strong> in this bank. Every set is drawn randomly, and no question repeats
+          inside the same test.
+        </p>
       </header>
 
       {sp.empty && (

@@ -51,15 +51,31 @@ export const ASSESSMENTS: AssessmentDef[] = [
   },
 ];
 
-/** The six fixed readiness exams. Each is its own 50-question set (tag `readiness-exam-N`), balanced across the eight client-needs categories. */
+/**
+ * The flagship NCLEX-RN Readiness Examination. It is a computerized adaptive test:
+ * every answer selects the next item, it ends once the ability estimate is stable
+ * or at 150 items, and never before 85 items. The clock is five hours, matching the
+ * real NCLEX-RN appointment length.
+ */
+export const READINESS_CAT_EXAM = {
+  kind: "readiness" as const,
+  title: "NCLEX-RN Readiness Examination",
+  minQuestions: 85,
+  maxQuestions: 150,
+  minutes: 300,
+  description:
+    "A full CAT simulation with 85–150 items and a five-hour clock. Each question is selected from your previous response, covers every client-needs category, and ends when the engine is confident about your passing likelihood.",
+} as const;
+
+/** Six fixed 50-item checkpoints. These are shorter practice checkpoints, not the full CAT examination. */
 export type ReadinessExamDef = { n: number; title: string; theme: string; level: "Foundation" | "Intermediate" | "Advanced" | "Final"; description: string; questions: number; minutes: number };
 export const READINESS_EXAMS: ReadinessExamDef[] = [
-  { n: 1, title: "Readiness Exam 1", theme: "Foundations check", level: "Foundation", description: "An approachable first checkpoint: core nursing priorities, safety and basic care, mostly easy to moderate items.", questions: 50, minutes: 75 },
-  { n: 2, title: "Readiness Exam 2", theme: "Core competency", level: "Foundation", description: "Everyday clinical reasoning across all eight client-needs categories at moderate difficulty.", questions: 50, minutes: 75 },
-  { n: 3, title: "Readiness Exam 3", theme: "Mixed clinical practice", level: "Intermediate", description: "More multi-step reasoning: complications, medication safety, delegation and prioritization.", questions: 50, minutes: 75 },
-  { n: 4, title: "Readiness Exam 4", theme: "Clinical reasoning", level: "Intermediate", description: "Harder scenarios where several answers look reasonable and you must choose the safest or first action.", questions: 50, minutes: 75 },
-  { n: 5, title: "Readiness Exam 5", theme: "Advanced application", level: "Advanced", description: "Complex clients, trends and next-generation item formats at difficult and advanced level.", questions: 50, minutes: 75 },
-  { n: 6, title: "Readiness Exam 6", theme: "Final readiness check", level: "Final", description: "The hardest set: a final dress rehearsal before test day. Treat it like the real exam.", questions: 50, minutes: 75 },
+  { n: 1, title: "Checkpoint 1", theme: "Foundations check", level: "Foundation", description: "An approachable first checkpoint: core nursing priorities, safety and basic care, mostly easy to moderate items.", questions: 50, minutes: 75 },
+  { n: 2, title: "Checkpoint 2", theme: "Core competency", level: "Foundation", description: "Everyday clinical reasoning across all eight client-needs categories at moderate difficulty.", questions: 50, minutes: 75 },
+  { n: 3, title: "Checkpoint 3", theme: "Mixed clinical practice", level: "Intermediate", description: "More multi-step reasoning: complications, medication safety, delegation and prioritization.", questions: 50, minutes: 75 },
+  { n: 4, title: "Checkpoint 4", theme: "Clinical reasoning", level: "Intermediate", description: "Harder scenarios where several answers look reasonable and you must choose the safest or first action.", questions: 50, minutes: 75 },
+  { n: 5, title: "Checkpoint 5", theme: "Advanced application", level: "Advanced", description: "Complex clients, trends and next-generation item formats at difficult and advanced level.", questions: 50, minutes: 75 },
+  { n: 6, title: "Checkpoint 6", theme: "Final readiness check", level: "Final", description: "The hardest set: a final dress rehearsal before test day. Treat it like the real exam.", questions: 50, minutes: 75 },
 ];
 export const READINESS_TAG = (n: number) => `readiness-exam-${n}`;
 

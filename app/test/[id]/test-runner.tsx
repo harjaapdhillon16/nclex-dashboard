@@ -21,6 +21,7 @@ import {
   HelpCircle,
   Lightbulb,
   LogOut,
+  Maximize2,
   Mic,
   NotebookPen,
   Pause,
@@ -50,7 +51,6 @@ import {
   type McqAnswer,
   type McqContent,
   type NcjmmStep,
-  type NumericAnswer,
   type NumericContent,
   type OrderedAnswer,
   type OrderedContent,
@@ -66,6 +66,8 @@ import {
 } from "@/lib/questions/types";
 import type { ProductiveFeedback } from "@/lib/ai";
 import { MarkdownText, renderInlineMarkdown } from "@/components/markdown-text";
+import { MedicalFigure } from "@/components/medical-figure";
+import { FIGURE_BY_KEY } from "@/lib/medical-figures/registry";
 
 type RunnerItem = {
   position: number;
@@ -102,6 +104,7 @@ export function TestRunnerClient({
   initialItems,
   initialCases,
   labs,
+  candidateName,
 }: {
   initialTest: {
     id: number;
@@ -114,6 +117,7 @@ export function TestRunnerClient({
     currentIndex: number;
     adaptive: boolean;
   };
+  candidateName: string;
   exam: {
     id: number;
     slug: string;
@@ -145,16 +149,16 @@ export function TestRunnerClient({
   const [speakTimer, setSpeakTimer] = useState<number | null>(null);
   const [isRecordingSim, setIsRecordingSim] = useState(false);
   /** Self-rated confidence per item (Learning / Reviewing / Mastered). Kept on this device only. */
-  const [confidence, setConfidence] = useState<Record<number, ConfidenceFlag>>({});
   const confidenceKey = `qx-confidence-${initialTest.id}`;
-  useEffect(() => {
+  const [confidence, setConfidence] = useState<Record<number, ConfidenceFlag>>(() => {
+    if (typeof window === "undefined") return {};
     try {
       const raw = window.localStorage.getItem(confidenceKey);
-      if (raw) setConfidence(JSON.parse(raw) as Record<number, ConfidenceFlag>);
+      return raw ? (JSON.parse(raw) as Record<number, ConfidenceFlag>) : {};
     } catch {
-      /* storage unavailable: flags simply start empty */
+      return {};
     }
-  }, [confidenceKey]);
+  });
   function setConfidenceFlag(position: number, flag: ConfidenceFlag) {
     setConfidence((prev) => {
       const next = { ...prev };
@@ -177,6 +181,8 @@ export function TestRunnerClient({
   const noteDialogRef = useRef<HTMLDialogElement>(null);
 
   const isCompleted = initialTest.status === "completed";
+  /** The flagship NCLEX-style chrome: neutral, distraction-free and timed like a real appointment. */
+  const isReadinessExam = initialTest.kind === "readiness" && !isCompleted;
   const current = items[idx]!;
   const q = current.question;
   const activeCase = q.caseStudyId ? cases[q.caseStudyId] : null;
@@ -184,6 +190,7 @@ export function TestRunnerClient({
 
   // Set default case tab or Ordered response initial order when switching questions
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setQTimerSec(items[idx]?.timeSpentSec ?? 0);
     setNoteDraft(items[idx]?.note ?? "");
     setNoteSavedMsg(false);
@@ -261,6 +268,7 @@ export function TestRunnerClient({
       const data = (await res.json()) as {
         reveal?: Reveal | null;
         appended?: ClientQuestion | null;
+        nextPosition?: number | null;
         finished?: boolean;
         caseUpdate?: ClientCase | null;
       };
@@ -305,6 +313,8 @@ export function TestRunnerClient({
 
       if (opts.nextIndex !== undefined) {
         setIdx(opts.nextIndex);
+      } else if (initialTest.adaptive && opts.submit && data.nextPosition != null) {
+        setIdx(data.nextPosition);
       } else if (initialTest.adaptive && opts.submit && data.appended) {
         setIdx(items.length);
       }
@@ -406,8 +416,9 @@ export function TestRunnerClient({
   const isLast = idx >= items.length - 1;
   const showFinish = !isCompleted && !adaptivePending && !tutorPending && isLast;
 
-  const barBtn =
-    "inline-flex items-center gap-1.5 rounded px-2 py-1 text-[13px] font-medium text-[#0b2447] hover:bg-white/40 disabled:opacity-40";
+  const barBtn = `inline-flex items-center gap-1.5 rounded px-2 py-1 text-[13px] font-medium disabled:opacity-40 ${
+    isReadinessExam ? "text-foreground hover:bg-black/5 dark:hover:bg-white/10" : "text-[#0b2447] hover:bg-white/40"
+  }`;
   const footBtn =
     "inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-semibold text-white hover:bg-white/15 disabled:opacity-40 disabled:hover:bg-transparent";
   const footPrimary =
@@ -509,6 +520,16 @@ export function TestRunnerClient({
         <Play className="mt-2 h-4 w-4 shrink-0 fill-[#1a73c8] text-[#1a73c8]" aria-hidden />
         <h1 className="text-[17px] leading-7 sm:leading-8 whitespace-pre-line">{q.stem}</h1>
       </div>
+      {(() => {
+        const figures = [...new Set([q.imageUrl, ...(q.imageUrls ?? [])].filter((u): u is string => !!u))];
+        return figures.length > 0 ? (
+          <div className="space-y-2 md:ml-7">
+            {figures.map((url) => (
+              <QuestionFigure key={url} url={url} fallbackAlt={q.stem} />
+            ))}
+          </div>
+        ) : null;
+      })()}
       <div className="md:pl-7">
         <QuestionTypeRenderer
           question={q}
@@ -551,30 +572,43 @@ export function TestRunnerClient({
     leftPane = questionNode;
     rightPane = rationaleNode;
   } else {
-    rightPane = <div className="mx-auto w-full max-w-3xl">{questionNode}</div>;
+    rightPane = isReadinessExam ? (
+      <div className="mx-auto w-full max-w-4xl rounded-2xl border border-border bg-surface p-5 shadow-[0_1px_2px_rgba(15,23,42,.06)] sm:p-8">{questionNode}</div>
+    ) : (
+      <div className="mx-auto w-full max-w-3xl">{questionNode}</div>
+    );
   }
   const twoPane = leftPane !== null;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      {/* Top bar: exam title · test name · clock + item counter */}
-      <header className="no-print shrink-0 bg-[#006aa6] text-white">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-2 text-[15px] font-medium">
+      {/* Top bar: exam title · candidate / test name · clock + item counter */}
+      <header className={`no-print shrink-0 text-white ${isReadinessExam ? "bg-[#0b2a4a]" : "bg-[#006aa6]"}`}>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-2.5 text-[15px] font-medium">
           <div className="min-w-0 truncate">
-            {exam.shortName} Test
-            <span className="ml-2 rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase align-middle">
-              {initialTest.mode}
+            {isReadinessExam ? `${exam.shortName} Readiness Examination` : `${exam.shortName} Test`}
+            <span className="ml-2 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase align-middle">
+              {isReadinessExam ? "NCLEX-style exam" : initialTest.mode}
             </span>
             {initialTest.adaptive && (
-              <span className="ml-1 rounded bg-amber-400/30 px-1.5 py-0.5 text-[10px] font-semibold align-middle">
+              <span className="ml-1 rounded bg-[#7fb3ff]/25 px-1.5 py-0.5 text-[10px] font-semibold align-middle">
                 CAT
               </span>
             )}
           </div>
-          <div className="hidden max-w-[40vw] truncate text-center sm:block">{initialTest.name}</div>
+          <div className="hidden max-w-[40vw] truncate text-center text-[13px] sm:block">
+            {isReadinessExam ? (
+              <>
+                <span className="text-white/55">Candidate</span>{" "}
+                <span className="font-semibold">{candidateName}</span>
+              </>
+            ) : (
+              initialTest.name
+            )}
+          </div>
           <div className="col-start-3 flex items-center justify-end gap-3 tabular-nums">
             {!hideTimer && (
-              <span className="inline-flex items-center gap-1.5" title={remainingSec !== null ? "Time remaining" : "Time elapsed"}>
+              <span className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 ${isReadinessExam ? "bg-white/10" : ""}`} title={remainingSec !== null ? "Time remaining" : "Time elapsed"}>
                 <Clock className="h-4 w-4" />
                 {formatSec(remainingSec !== null ? remainingSec : elapsedSec)}
               </span>
@@ -588,16 +622,21 @@ export function TestRunnerClient({
             >
               {hideTimer ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
             </button>
-            <span className="whitespace-nowrap">Question {idx + 1}</span>
+            <span className="whitespace-nowrap">
+              {isReadinessExam ? "Item" : "Question"} {idx + 1}
+              {isReadinessExam && initialTest.adaptive ? <span className="ml-1 hidden text-white/60 sm:inline">/ 85–150</span> : null}
+            </span>
           </div>
         </div>
-        <div className="h-0.5 w-full bg-white/15">
-          <div className="h-full bg-amber-400 transition-all" style={{ width: `${progressPct}%` }} />
-        </div>
+        {!initialTest.adaptive && (
+          <div className="h-0.5 w-full bg-white/15">
+            <div className="h-full bg-amber-400 transition-all" style={{ width: `${progressPct}%` }} />
+          </div>
+        )}
       </header>
 
       {/* Tool bar: calculator / labs / notes on the left, review actions on the right */}
-      <div className="no-print flex shrink-0 flex-wrap items-center justify-between gap-x-3 bg-[#8db4e8] px-3 py-1">
+      <div className={`no-print flex shrink-0 flex-wrap items-center justify-between gap-x-3 border-b px-3 py-1 ${isReadinessExam ? "border-border bg-[#eef2f7] text-[#0b2447] dark:bg-surface-muted dark:text-foreground" : "bg-[#8db4e8]"}`}>
         <div className="flex flex-wrap items-center">
           {exam.features?.calculator !== false && (
             <button type="button" onClick={() => calcDialogRef.current?.showModal()} className={barBtn}>
@@ -623,47 +662,66 @@ export function TestRunnerClient({
           )}
         </div>
 
-        <div className="hidden items-center gap-2 text-[12px] text-[#0b2447] xl:flex">
-          <span className="rounded bg-white/50 px-2 py-0.5 font-semibold">{QUESTION_TYPE_LABELS[q.type]}</span>
-          <span className="rounded bg-white/50 px-2 py-0.5">
-            {DIFFICULTY_LABELS[q.difficulty as Difficulty] ?? q.difficulty}
-          </span>
-          {q.ncjmmStep && (
+        {!isReadinessExam && (
+          <div className="hidden items-center gap-2 text-[12px] text-[#0b2447] xl:flex">
+            <span className="rounded bg-white/50 px-2 py-0.5 font-semibold">{QUESTION_TYPE_LABELS[q.type]}</span>
             <span className="rounded bg-white/50 px-2 py-0.5">
-              Step {q.caseStep}/6: {NCJMM_LABELS[q.ncjmmStep as NcjmmStep] ?? q.ncjmmStep}
+              {DIFFICULTY_LABELS[q.difficulty as Difficulty] ?? q.difficulty}
             </span>
-          )}
-        </div>
+            {q.ncjmmStep && (
+              <span className="rounded bg-white/50 px-2 py-0.5">
+                Step {q.caseStep}/6: {NCJMM_LABELS[q.ncjmmStep as NcjmmStep] ?? q.ncjmmStep}
+              </span>
+            )}
+          </div>
+        )}
 
-        <div className="flex flex-wrap items-center">
-          <button
-            type="button"
-            onClick={() => void toggleBookmark()}
-            aria-pressed={current.bookmarked}
-            className={`${barBtn} ${current.bookmarked ? "!bg-white/60 font-semibold" : ""}`}
-          >
-            <Bookmark className={`h-4 w-4 ${current.bookmarked ? "fill-current" : ""}`} />
-            {current.bookmarked ? "Saved" : "Save"}
-          </button>
-          <button type="button" onClick={() => reportDialogRef.current?.showModal()} className={barBtn} title="Report an issue with this question">
-            <AlertCircle className="h-4 w-4" />
-            Report
-          </button>
-          <button
-            type="button"
-            onClick={() => void syncAnswer({ overrideMarked: !current.marked })}
-            aria-pressed={current.marked}
-            className={`${barBtn} ${current.marked ? "!bg-white/60 font-semibold" : ""}`}
-          >
-            <Flag className={`h-4 w-4 ${current.marked ? "fill-current" : ""}`} />
-            {current.marked ? "Marked for Review" : "Mark for Review"}
-          </button>
-        </div>
+        {isReadinessExam ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="hidden text-[11px] font-medium text-foreground/60 lg:inline">
+              The next question is chosen from your response.
+            </span>
+            <button
+              type="button"
+              onClick={() => void syncAnswer({ overrideMarked: !current.marked })}
+              aria-pressed={current.marked}
+              className={`${barBtn} ${current.marked ? "bg-amber-100 font-semibold dark:bg-amber-500/20" : ""}`}
+            >
+              <Flag className={`h-4 w-4 ${current.marked ? "fill-current text-amber-600" : ""}`} />
+              {current.marked ? "Flagged for review" : "Flag for review"}
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center">
+            <button
+              type="button"
+              onClick={() => void toggleBookmark()}
+              aria-pressed={current.bookmarked}
+              className={`${barBtn} ${current.bookmarked ? "!bg-white/60 font-semibold" : ""}`}
+            >
+              <Bookmark className={`h-4 w-4 ${current.bookmarked ? "fill-current" : ""}`} />
+              {current.bookmarked ? "Saved" : "Save"}
+            </button>
+            <button type="button" onClick={() => reportDialogRef.current?.showModal()} className={barBtn} title="Report an issue with this question">
+              <AlertCircle className="h-4 w-4" />
+              Report
+            </button>
+            <button
+              type="button"
+              onClick={() => void syncAnswer({ overrideMarked: !current.marked })}
+              aria-pressed={current.marked}
+              className={`${barBtn} ${current.marked ? "!bg-white/60 font-semibold" : ""}`}
+            >
+              <Flag className={`h-4 w-4 ${current.marked ? "fill-current" : ""}`} />
+              {current.marked ? "Marked for Review" : "Mark for Review"}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Workspace: two independently scrolling panes, so the page itself never scrolls */}
       <main
-        className={`min-h-0 flex-1 overflow-y-auto lg:overflow-hidden ${
+        className={`min-h-0 flex-1 overflow-y-auto lg:overflow-hidden ${isReadinessExam ? "bg-[#f1f4f8] dark:bg-background" : ""} ${
           twoPane ? "grid grid-cols-1 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]" : ""
         }`}
       >
@@ -680,24 +738,31 @@ export function TestRunnerClient({
       </main>
 
       {/* Bottom bar: pause / end · confidence flags · previous / navigate / submit / next */}
-      <footer className="no-print shrink-0 bg-[#006aa6] px-2 text-white">
+      <footer className={`no-print shrink-0 px-2 text-white ${isReadinessExam ? "bg-[#0b2a4a]" : "bg-[#006aa6]"}`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center">
             {!isCompleted ? (
               <>
-                <Link
-                  href={`/exam/${exam.slug}`}
-                  onClick={() => void syncAnswer({})}
-                  className={footBtn}
-                  title="Save your progress and leave"
-                >
-                  <Pause className="h-5 w-5" />
-                  Pause
-                </Link>
+                {!isReadinessExam && (
+                  <Link
+                    href={`/exam/${exam.slug}`}
+                    onClick={() => void syncAnswer({})}
+                    className={footBtn}
+                    title="Save your progress and leave"
+                  >
+                    <Pause className="h-5 w-5" />
+                    Pause
+                  </Link>
+                )}
                 <button type="button" onClick={() => confirmDialogRef.current?.showModal()} className={footBtn}>
                   <LogOut className="h-4 w-4" />
-                  End
+                  End exam
                 </button>
+                {isReadinessExam && (
+                  <span className="ml-2 hidden text-[11px] text-white/55 sm:inline">
+                    {initialTest.adaptive ? "85–150 adaptive items · 5-hour limit" : "Answers are saved as you go"}
+                  </span>
+                )}
               </>
             ) : (
               <Link href={`/test/${initialTest.id}/results`} className={footBtn}>
@@ -707,23 +772,25 @@ export function TestRunnerClient({
             )}
           </div>
 
-          <div className="hidden items-center gap-1 text-xs md:flex" role="group" aria-label="How well do you know this item?">
-            {CONFIDENCE_FLAGS.map((f) => {
-              const on = confidence[current.position] === f.key;
-              return (
-                <button
-                  key={f.key}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setConfidenceFlag(current.position, f.key)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 font-semibold transition ${on ? f.active : f.idle} hover:brightness-110`}
-                >
-                  <Tag className="h-3.5 w-3.5" />
-                  {f.label}
-                </button>
-              );
-            })}
-          </div>
+          {!isReadinessExam && (
+            <div className="hidden items-center gap-1 text-xs md:flex" role="group" aria-label="How well do you know this item?">
+              {CONFIDENCE_FLAGS.map((f) => {
+                const on = confidence[current.position] === f.key;
+                return (
+                  <button
+                    key={f.key}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setConfidenceFlag(current.position, f.key)}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 font-semibold transition ${on ? f.active : f.idle} hover:brightness-110`}
+                  >
+                    <Tag className="h-3.5 w-3.5" />
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="flex items-center">
             {!initialTest.adaptive && (
@@ -743,10 +810,17 @@ export function TestRunnerClient({
                 </button>
               </>
             )}
+            {initialTest.adaptive && (
+              <button type="button" onClick={() => navDialogRef.current?.showModal()} className={footBtn}>
+                <Compass className="h-4 w-4" />
+                <span className="hidden sm:inline">Review</span>
+                {markedCount > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[10px] font-bold text-slate-950">{markedCount}</span>}
+              </button>
+            )}
 
             {adaptivePending ? (
               <button type="button" disabled={busy || current.response === null} onClick={() => void syncAnswer({ submit: true })} className={footPrimary}>
-                Submit &amp; Next
+                {isReadinessExam ? "Next" : "Submit & Next"}
                 <ArrowRight className="h-4 w-4" />
               </button>
             ) : tutorPending ? (
@@ -896,7 +970,7 @@ export function TestRunnerClient({
       >
         <div className="flex items-center justify-between mb-3">
           <h2 id="nav-dialog-title" className="text-base font-bold">
-            Question Navigator ({items.length} items)
+            {initialTest.adaptive ? "Review items" : "Question Navigator"} ({items.length} items)
           </h2>
           <form method="dialog">
             <button type="submit" aria-label="Close navigator" className="rounded-lg p-1 hover:bg-muted">
@@ -912,11 +986,13 @@ export function TestRunnerClient({
               <button
                 key={it.question.id}
                 type="button"
+                disabled={initialTest.adaptive && i !== idx}
+                title={initialTest.adaptive ? (i === idx ? "Current item" : "Completed CAT items cannot be changed") : undefined}
                 onClick={() => {
                   navDialogRef.current?.close();
-                  void syncAnswer({ nextIndex: i });
+                  if (!initialTest.adaptive) void syncAnswer({ nextIndex: i });
                 }}
-                className={`rounded-xl border px-2 py-2 text-xs font-bold transition ${
+                className={`rounded-xl border px-2 py-2 text-xs font-bold transition disabled:cursor-not-allowed ${
                   i === idx
                     ? "border-accent bg-accent text-white"
                     : it.marked
@@ -1041,7 +1117,7 @@ export function TestRunnerClient({
       >
         <div className="space-y-4">
           <h2 id="confirm-submit-title" className="text-lg font-bold">
-            Submit {initialTest.name}?
+            {isReadinessExam ? "Submit readiness examination?" : `Submit ${initialTest.name}?`}
           </h2>
           <div className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-3 text-center text-xs">
             <div>
@@ -1057,8 +1133,15 @@ export function TestRunnerClient({
               <div className="muted">Marked</div>
             </div>
           </div>
+          {isReadinessExam && initialTest.adaptive && items.length < 85 && (
+            <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+              This CAT has only {items.length} of the required minimum 85 items. Submitting now ends the simulation early and the
+              readiness estimate will be less reliable.
+            </p>
+          )}
           <p className="text-xs muted">
-            Submitting this test will grade all responses, generate your exam-specific score estimate, category/subject breakdown, and 7-day personalized study plan.
+            Submitting will grade all responses, generate your readiness estimate, nursing-category and clinical-judgment
+            breakdown, strengths and weaknesses, and a seven-day revision plan.
           </p>
           <div className="flex items-center justify-end gap-2">
             <form method="dialog">
@@ -1075,7 +1158,7 @@ export function TestRunnerClient({
               }}
               className="btn btn-primary btn-sm"
             >
-              {busy ? "Scoring…" : "Confirm & Submit Test"}
+              {busy ? "Scoring…" : isReadinessExam ? "Confirm & submit exam" : "Confirm & Submit Test"}
             </button>
           </div>
         </div>
@@ -1163,6 +1246,47 @@ function PatientCard({ patient }: { patient: PatientInfo }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Clinical figure attached to an item. Generated figures render as crisp SVG; uploads use a plain image. */
+function QuestionFigure({ url, fallbackAlt }: { url: string; fallbackAlt: string }) {
+  const [zoom, setZoom] = useState(false);
+  const key = url.match(/\/figures\/([^/?#]+)\.svg/)?.[1];
+  const def = key ? FIGURE_BY_KEY[key] : undefined;
+  const body = key && def ? (
+    <MedicalFigure figureKey={key} />
+  ) : (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt={fallbackAlt} className="mx-auto h-auto max-h-[380px] w-full rounded-lg object-contain" loading="lazy" />
+  );
+  return (
+    <>
+      <figure className="group relative overflow-hidden rounded-xl border border-border bg-white p-3 text-slate-900 shadow-sm">
+        <button type="button" onClick={() => setZoom(true)} className="absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white/95 px-2 py-1 text-[10px] font-semibold text-slate-600 shadow-sm hover:bg-slate-50" aria-label="Zoom clinical image">
+          <Maximize2 className="h-3 w-3" /> Zoom
+        </button>
+        {body}
+        <figcaption className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-medium text-slate-500">
+          <span>{def?.title ?? "Clinical image"}</span>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5">Original teaching illustration</span>
+        </figcaption>
+      </figure>
+      {zoom && (
+        <div role="dialog" aria-modal="true" aria-label="Zoomed clinical image" className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm" onClick={() => setZoom(false)}>
+          <div className="relative max-h-[92vh] w-full max-w-5xl overflow-auto rounded-2xl border border-white/20 bg-white p-3 text-slate-900 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex items-center justify-between gap-3 px-1">
+              <span className="text-xs font-bold">{def?.title ?? "Clinical image"}</span>
+              <button type="button" onClick={() => setZoom(false)} className="rounded-lg p-1.5 hover:bg-slate-100" aria-label="Close zoomed image"><X className="h-5 w-5" /></button>
+            </div>
+            {key && def ? <MedicalFigure figureKey={key} /> : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={url} alt={fallbackAlt} className="mx-auto h-auto max-h-[80vh] w-auto max-w-full object-contain" />
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

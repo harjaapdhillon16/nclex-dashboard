@@ -1,12 +1,18 @@
 import Link from "next/link";
 import { asc } from "drizzle-orm";
-import { PlusCircle } from "lucide-react";
+import { PlusCircle, Save, Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
 import { examCategories, exams } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { createOrUpdateExamCourseAction } from "../actions";
+import { deleteExamAction, saveExamAction } from "../content-actions";
 
-export default async function CoursesPage() {
+export default async function CoursesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ saved?: string; deleted?: string; error?: string }>;
+}) {
+  const sp = await searchParams;
   const staff = await requireUser(["admin", "reviewer"]);
   const [categories, allExams] = await Promise.all([
     db.select().from(examCategories).orderBy(asc(examCategories.displayOrder)),
@@ -28,6 +34,10 @@ export default async function CoursesPage() {
         </p>
         {!canEdit && <p className="text-xs muted">Only admins can change courses.</p>}
       </header>
+
+      {sp.saved && <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">Course updated. Learners see the new details immediately.</div>}
+      {sp.deleted && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">Course deleted with all of its questions, lessons and images.</div>}
+      {sp.error && <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-800 dark:text-rose-200">{sp.error === "confirm" ? "Type DELETE in the confirmation box before deleting a course." : "Check the required course fields."}</div>}
 
       <section className="panel panel-pad">
         <ul className="divide-y divide-border">
@@ -63,6 +73,46 @@ export default async function CoursesPage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="space-y-3">
+        <div>
+          <h2 className="h-section">Edit course details and exam modules</h2>
+          <p className="text-xs muted">Change the course name, visible status and default mock-exam shape. Open a row to edit it.</p>
+        </div>
+        <div className="space-y-2">
+          {allExams.map((e) => (
+            <details key={e.id} className="panel overflow-hidden">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3.5 text-sm hover:bg-muted/40">
+                <span className="font-semibold">{e.name}</span>
+                <span className="chip text-[10px]">{catById.get(e.categoryId)}</span>
+                <span className="ml-auto text-[11px] muted">{e.mockQuestionCount} Q · {e.durationMinutes} min</span>
+              </summary>
+              <div className="border-t border-border bg-muted/20 p-4">
+                <form action={saveExamAction} className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                  <input type="hidden" name="id" value={e.id} />
+                  <div><label className="label text-xs">Name</label><input name="name" defaultValue={e.name} required className="field text-sm" /></div>
+                  <div><label className="label text-xs">Short name</label><input name="shortName" defaultValue={e.shortName} required className="field text-sm" /></div>
+                  <div><label className="label text-xs">Status</label><select name="status" defaultValue={e.status} className="field text-sm"><option value="published">published</option><option value="draft">draft</option><option value="disabled">disabled</option></select></div>
+                  <div><label className="label text-xs">Mock duration (min)</label><input name="durationMinutes" type="number" defaultValue={e.durationMinutes} className="field text-sm" /></div>
+                  <div><label className="label text-xs">Mock questions</label><input name="mockQuestionCount" type="number" defaultValue={e.mockQuestionCount} className="field text-sm" /></div>
+                  <div className="sm:col-span-2 lg:col-span-3"><label className="label text-xs">Description</label><input name="description" defaultValue={e.description ?? ""} className="field text-sm" /></div>
+                  <div className="flex items-end"><button type="submit" disabled={!canEdit} className="btn btn-primary btn-sm"><Save className="h-3.5 w-3.5" /> Save course</button></div>
+                </form>
+                {canEdit && (
+                  <form action={deleteExamAction} className="mt-4 flex flex-wrap items-end gap-2 border-t border-border pt-3">
+                    <input type="hidden" name="id" value={e.id} />
+                    <div>
+                      <label className="label text-xs">Type DELETE to remove this course and all of its content</label>
+                      <input name="confirm" className="field text-sm font-mono" placeholder="DELETE" />
+                    </div>
+                    <button type="submit" className="btn btn-secondary btn-sm text-rose-600"><Trash2 className="h-3.5 w-3.5" /> Delete course</button>
+                  </form>
+                )}
+              </div>
+            </details>
+          ))}
+        </div>
       </section>
 
       {canEdit && (

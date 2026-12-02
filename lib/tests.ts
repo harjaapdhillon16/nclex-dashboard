@@ -1,12 +1,13 @@
 import "server-only";
-import { and, eq, inArray, isNull, sql, desc, asc, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, sql, desc, asc, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { exams, questions, tests, testAnswers, results, taxonomy, caseStudies, bookmarks, enrollments, notes } from "@/lib/db/schema";
 import type { TestKind } from "@/lib/db/schema";
 import { grade, isAnswered, shuffleContent } from "@/lib/questions/grade";
 import type { QuestionResponse, QuestionType, CaseSection } from "@/lib/questions/types";
 import { estimate, type Bucket, type Breakdown } from "@/lib/scoring";
-import { initCat, updateCat, pickNext, readinessFromTheta, type CatState } from "@/lib/adaptive";
+import { DIFFICULTY_B, initCat, updateCat, pickNext, readinessFromTheta, type CatState } from "@/lib/adaptive";
+import { getReadinessConfig, READINESS_CAT } from "@/lib/access";
 import type { ScoringModel } from "@/lib/seed/catalog";
 
 export type Exam = typeof exams.$inferSelect;
@@ -134,13 +135,29 @@ export async function createTest(userId: string, exam: Exam, kind: TestKind, cfg
   } else if (kind === "mock") {
     ids = await buildBalanced(exam, userId, exam.mockQuestionCount, !!exam.features?.caseStudies);
     timeLimitSec = exam.durationMinutes * 60;
+  } else if (kind === "readiness" && cfg.adaptive) {
+    // The flagship readiness examination: a five-hour CAT that runs 85–150 items.
+    // Two NGN case studies open the exam (progressive exhibits, 5–6 linked items each);
+    // the adaptive engine then selects standalone items from the response history.
+    const readiness = await getReadinessConfig();
+    const caseBlocks = await pickCaseQuestionIds(exam, { count: 0, mode: "exam" }, 2);
+    const caseIds = caseBlocks.flat();
+    const pool = await db.select({ id: questions.id, difficulty: questions.difficulty, categoryId: questions.categoryId }).from(questions).where(baseConds(exam, { ...cfg, count: 0 }, userId));
+    const maxQ = Math.min(readiness.max, pool.length + caseIds.length);
+    const minQ = Math.min(readiness.min, maxQ);
+    adaptive = initCat(minQ, maxQ, (exam.scoring as { passingStandard?: number }).passingStandard ?? 0);
+    const weights = await categoryWeights(exam);
+    const first = pickNext(adaptive, pool, weights);
+    ids = [...caseIds, ...(first ? [first.id] : [])];
+    timeLimitSec = readiness.minutes * 60;
+    name = name ?? READINESS_CAT.title;
   } else if (kind === "readiness" && cfg.readinessSet) {
     // Fixed exam: every question carrying this exam's tag, in a fresh random order each attempt.
     const set = Math.trunc(cfg.readinessSet);
     const rows = await db.select({ id: questions.id }).from(questions).where(and(eq(questions.examId, exam.id), eq(questions.status, "published"), isNull(questions.caseStudyId), sql`${questions.tags} @> ARRAY[${`readiness-exam-${set}`}]::text[]`));
     ids = shuffle(rows.map((r) => r.id));
     timeLimitSec = cfg.mode === "tutor" ? null : (cfg.timeLimitMin ?? Math.ceil(ids.length * 1.5)) * 60;
-    name = name ?? `Readiness Exam ${set}`;
+    name = name ?? `Readiness Checkpoint ${set}`;
   } else if (kind === "diagnostic" || kind === "readiness") {
     ids = await buildBalanced(exam, userId, kind === "diagnostic" ? 30 : 60, false);
     timeLimitSec = cfg.mode === "tutor" ? null : ids.length * 90;
@@ -184,7 +201,7 @@ export async function createTest(userId: string, exam: Exam, kind: TestKind, cfg
   }
   const label =
     name ?? autoName ??
-    ({ custom: "Custom test", tutorial: "Practice set", topic: "Topic test", system: "System test", incorrect: "Incorrect questions", marked: "Marked questions", unanswered: "Unanswered questions", weak: "Weak-area test", assessment: "100-Question Assessment", mock: cfg.adaptive ? "Adaptive mock exam" : "Full-length mock exam", adaptive: "Adaptive test", diagnostic: "Diagnostic assessment", readiness: "Readiness assessment", case_study: "Case study" } as Record<TestKind, string>)[kind];
+    ({ custom: "Custom test", tutorial: "Practice set", topic: "Topic test", system: "System test", incorrect: "Incorrect questions", marked: "Marked questions", unanswered: "Unanswered questions", weak: "Weak-area test", assessment: "100-Question Assessment", mock: cfg.adaptive ? "Adaptive mock exam" : "Full-length mock exam", adaptive: "Adaptive test", diagnostic: "Diagnostic assessment", readiness: cfg.adaptive ? "NCLEX-RN Readiness Examination" : "Readiness assessment", case_study: "Case study" } as Record<TestKind, string>)[kind];
 
   const [row] = await db.insert(tests).values({ userId, examId: exam.id, name: label, kind, mode: cfg.mode, config: cfg, questionIds: ids, timeLimitSec, adaptive }).returning();
   await db.insert(testAnswers).values(ids.map((qid, i) => ({ testId: row.id, userId, questionId: qid, position: i })));
@@ -192,10 +209,52 @@ export async function createTest(userId: string, exam: Exam, kind: TestKind, cfg
   return row;
 }
 
+const weightCache = new Map<number, { at: number; weights: Record<string, number> }>();
+const examCache = new Map<number, { at: number; exam: Exam }>();
 async function categoryWeights(exam: Exam) {
+  const cached = weightCache.get(exam.id);
+  if (cached && Date.now() - cached.at < 60_000) return cached.weights;
   const kind = exam.axes.includes("category") ? "category" : "section";
   const cats = await db.select().from(taxonomy).where(and(eq(taxonomy.examId, exam.id), eq(taxonomy.kind, kind)));
-  return Object.fromEntries(cats.map((c) => [String(c.id), c.weight ?? 1]));
+  const weights = Object.fromEntries(cats.map((c) => [String(c.id), c.weight ?? 1]));
+  weightCache.set(exam.id, { at: Date.now(), weights });
+  return weights;
+}
+
+/**
+ * Adaptive item selection against the database, one category at a time. The old
+ * implementation loaded the entire pool on every answer, which is unnecessary and
+ * slow on a remote database. Here we only fetch a small random sample from the
+ * most under-represented category and pick the item closest to the ability estimate.
+ */
+async function pickNextFromDb(state: CatState, exam: Exam, cfg: TestConfig, userId: string): Promise<Q | null> {
+  const weights = await categoryWeights(exam);
+  const used = state.history.map((h) => h.qid);
+  const totalW = Object.values(weights).reduce((a, b) => a + b, 0) || 1;
+  const n = state.history.length + 1;
+  const deficit = (cat: string) => ((weights[cat] ?? 0) / totalW) * n - (state.categoryCounts[cat] ?? 0);
+  const ordered = Object.keys(weights).sort((a, b) => deficit(b) - deficit(a));
+  const notUsed = used.length ? notInArray(questions.id, used) : undefined;
+  for (const cat of ordered) {
+    const categoryId = Number(cat);
+    if (!Number.isFinite(categoryId)) continue;
+    const sample = await db
+      .select()
+      .from(questions)
+      .where(and(baseConds(exam, { ...cfg, pool: "all", count: 0 }, userId), eq(questions.categoryId, categoryId), notUsed))
+      .orderBy(sql`random()`)
+      .limit(24);
+    if (!sample.length) continue;
+    sample.sort((a, b) => Math.abs((DIFFICULTY_B[a.difficulty] ?? 0) - state.theta) - Math.abs((DIFFICULTY_B[b.difficulty] ?? 0) - state.theta) || Math.random() - 0.5);
+    return sample[0]!;
+  }
+  const [fallback] = await db
+    .select()
+    .from(questions)
+    .where(and(baseConds(exam, { ...cfg, pool: "all", count: 0 }, userId), notUsed))
+    .orderBy(sql`random()`)
+    .limit(1);
+  return fallback ?? null;
 }
 
 /** Blueprint-balanced selection across categories/sections, with a type mix and optional case studies. */
@@ -254,6 +313,7 @@ export type ClientQuestion = {
   patient: unknown;
   exhibit: unknown;
   imageUrl: string | null;
+  imageUrls: string[];
   content: unknown;
   category?: string;
   topic?: string;
@@ -280,7 +340,7 @@ export async function taxonomyNames(examId: number) {
 
 export function sanitize(q: Q, names: Map<number, { name: string }>, randomize: boolean, seed: number): ClientQuestion {
   return {
-    id: q.id, code: q.code, type: q.type as QuestionType, difficulty: q.difficulty, stem: q.stem, scenario: q.scenario, patient: q.patient, exhibit: q.exhibit, imageUrl: q.imageUrl,
+    id: q.id, code: q.code, type: q.type as QuestionType, difficulty: q.difficulty, stem: q.stem, scenario: q.scenario, patient: q.patient, exhibit: q.exhibit, imageUrl: q.imageUrl, imageUrls: q.imageUrls ?? [],
     content: randomize ? shuffleContent(q.type as QuestionType, q.content as never, seed) : q.content,
     category: q.categoryId ? names.get(q.categoryId)?.name : undefined,
     topic: q.topicId ? names.get(q.topicId)?.name : undefined,
@@ -349,9 +409,12 @@ export async function saveAnswer(userId: string, testId: number, questionId: num
   const [t] = await db.select().from(tests).where(and(eq(tests.id, testId), eq(tests.userId, userId)));
   if (!t || t.status !== "in_progress") throw new Error("Test is not active");
   if (!t.questionIds.includes(questionId)) throw new Error("Question not in test");
-  const [a] = await db.select().from(testAnswers).where(and(eq(testAnswers.testId, testId), eq(testAnswers.questionId, questionId)));
-  if (a?.submitted && input.response !== undefined && t.mode === "tutor") throw new Error("Already submitted");
   const cfg = t.config as TestConfig;
+  let a: typeof testAnswers.$inferSelect | undefined;
+  if (!cfg.adaptive) {
+    [a] = await db.select().from(testAnswers).where(and(eq(testAnswers.testId, testId), eq(testAnswers.questionId, questionId)));
+  }
+  if (a?.submitted && input.response !== undefined && t.mode === "tutor") throw new Error("Already submitted");
   if (cfg.adaptive && a?.submitted && input.response !== undefined) throw new Error("Adaptive tests do not allow changing answers");
 
   const patch: Partial<typeof testAnswers.$inferInsert> = {};
@@ -364,6 +427,9 @@ export async function saveAnswer(userId: string, testId: number, questionId: num
 
   let reveal: Reveal | null = null;
   let appended: ClientQuestion | null = null;
+  let nextPosition: number | null = null;
+  let adaptiveState: CatState | null = null;
+  let adaptiveIds: number[] | null = null;
   let finished = false;
   const [q] = await db.select().from(questions).where(eq(questions.id, questionId));
 
@@ -379,36 +445,52 @@ export async function saveAnswer(userId: string, testId: number, questionId: num
     // adaptive: update ability and append next item
     if (cfg.adaptive && t.adaptive) {
       let state = updateCat(t.adaptive as CatState, q.id, q.difficulty, (patch.maxScore ?? 1) > 0 && (patch.score ?? 0) / (patch.maxScore ?? 1) >= 0.999 ? 1 : 0, String(q.categoryId));
-      const [exam] = await db.select().from(exams).where(eq(exams.id, t.examId));
+      const cachedExam = examCache.get(t.examId);
+      const exam = cachedExam && Date.now() - cachedExam.at < 60_000 ? cachedExam.exam : (await db.select().from(exams).where(eq(exams.id, t.examId)))[0]!;
+      if (!cachedExam || Date.now() - cachedExam.at >= 60_000) examCache.set(t.examId, { at: Date.now(), exam });
       let ids = t.questionIds;
-      if (!state.done) {
-        const pool = await db.select({ id: questions.id, difficulty: questions.difficulty, categoryId: questions.categoryId }).from(questions).where(baseConds(exam, { ...cfg, pool: "all", count: 0 }, userId));
-        const next = pickNext(state, pool, await categoryWeights(exam));
+      const position = t.questionIds.indexOf(q.id);
+      if (!state.done && position >= 0 && position + 1 < t.questionIds.length) {
+        // The next item is already queued (the opening case-study block). Move to it
+        // without appending a new adaptive item out of order.
+        nextPosition = position + 1;
+      } else if (!state.done) {
+        const next = await pickNextFromDb(state, exam, cfg, userId);
         if (next) {
           ids = [...ids, next.id];
           await db.insert(testAnswers).values({ testId, userId, questionId: next.id, position: ids.length - 1 });
-          const [nq] = await db.select().from(questions).where(eq(questions.id, next.id));
-          appended = sanitize(nq, await taxonomyNames(exam.id), cfg.randomizeOptions !== false, t.id * 7919 + nq.id);
+          appended = sanitize(next, new Map(), cfg.randomizeOptions !== false, t.id * 7919 + next.id);
         } else state = { ...state, done: true, decision: state.decision ?? (state.theta > state.passingStandard ? "above" : "below") };
       }
-      await db.update(tests).set({ adaptive: state, questionIds: ids }).where(eq(tests.id, testId));
+      adaptiveState = state;
+      adaptiveIds = ids;
       finished = state.done;
     }
   }
   if (Object.keys(patch).length) await db.update(testAnswers).set(patch).where(and(eq(testAnswers.testId, testId), eq(testAnswers.questionId, questionId)));
   const tp: Partial<typeof tests.$inferInsert> = {};
-  if (input.currentIndex !== undefined) tp.currentIndex = input.currentIndex;
+  if (adaptiveState) tp.adaptive = adaptiveState;
+  if (adaptiveIds) tp.questionIds = adaptiveIds;
+  // A CAT always advances to the newly appended item; the client's old index would
+  // otherwise reopen the answered item after a refresh or resume.
+  if (cfg.adaptive) {
+    if (nextPosition != null) tp.currentIndex = nextPosition;
+    else if (appended) tp.currentIndex = t.questionIds.length;
+  } else if (input.currentIndex !== undefined) {
+    tp.currentIndex = input.currentIndex;
+  }
   if (input.elapsedSec !== undefined) tp.elapsedSec = input.elapsedSec;
   if (Object.keys(tp).length) await db.update(tests).set(tp).where(eq(tests.id, testId));
 
   // reveal more of a case study as the student advances
   let caseUpdate: ClientCase | null = null;
-  if (q.caseStudyId && input.currentIndex !== undefined) {
-    const nextQid = t.questionIds[input.currentIndex];
+  const upcoming = nextPosition ?? input.currentIndex;
+  if (q.caseStudyId && upcoming !== undefined) {
+    const nextQid = t.questionIds[upcoming];
     const [nq] = nextQid ? await db.select({ caseStudyId: questions.caseStudyId, caseStep: questions.caseStep }).from(questions).where(eq(questions.id, nextQid)) : [];
     if (nq?.caseStudyId === q.caseStudyId) caseUpdate = await caseFor(q.caseStudyId, nq.caseStep ?? 1);
   }
-  return { reveal, appended, finished, caseUpdate };
+  return { reveal, appended, nextPosition, finished, caseUpdate };
 }
 
 async function productiveFeedback(examId: number, q: Q, text: string) {

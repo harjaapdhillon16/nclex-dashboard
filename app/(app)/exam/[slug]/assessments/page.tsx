@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq, sql } from "drizzle-orm";
-import { ArrowRight, Clock, Info, Play, Target, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowRight, BrainCircuit, CheckCircle2, Clock, Info, Layers3, Play, ShieldCheck, Target, Timer, TrendingDown, TrendingUp } from "lucide-react";
 import { db } from "@/lib/db";
 import { exams, questions } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import {
   READINESS_EXAMS,
+  READINESS_CAT_EXAM,
   ASSESSMENTS,
   ASSESSMENT_DISCLAIMER,
   assessmentHistory,
@@ -15,6 +16,8 @@ import {
   type AssessmentRow,
 } from "@/lib/assessments";
 import { subjectLabel } from "@/lib/labels";
+import { getExamInstructionConfig, getReadinessConfig } from "@/lib/access";
+import { ExamInstructions } from "@/components/exam-instructions";
 import { startCustomTestAction } from "../../../actions";
 import { Bar, SectionHeading, accTone } from "../_ui";
 
@@ -30,6 +33,8 @@ export default async function AssessmentsPage({ params }: { params: Promise<{ sl
 
   const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
   if (!exam) notFound();
+  const readiness = await getReadinessConfig();
+  const instructions = await getExamInstructionConfig();
 
   const [{ bankSize }] = await db
     .select({ bankSize: sql<number>`count(*)::int` })
@@ -60,11 +65,102 @@ export default async function AssessmentsPage({ params }: { params: Promise<{ sl
   return (
     <div className="space-y-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Assessments</h1>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Readiness assessments</h1>
         <p className="max-w-2xl text-sm muted">
-          Check where you stand. Each assessment is balanced across the exam blueprint, then reports your score, your strongest and weakest areas, and what to do next.
+          A realistic NCLEX-style examination that adapts to every answer, followed by a detailed score report, content-area
+          breakdown and next-step plan.
         </p>
       </header>
+
+      {/* The flagship CAT readiness examination (NCLEX-RN) */}
+      {exam.slug === "nclex-rn" && (
+      <section className="relative overflow-hidden rounded-3xl border border-[#1b5ea8]/30 bg-gradient-to-br from-[#0b2447] via-[#123a6b] to-[#1b5ea8] p-6 text-white shadow-[0_24px_60px_-30px_rgba(11,36,71,.75)] sm:p-8">
+        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#7fb3ff]/15 blur-2xl" />
+        <div className="relative grid gap-7 lg:grid-cols-[1.35fr_1fr] lg:items-center">
+          <div className="space-y-4">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider">
+              <BrainCircuit className="h-3.5 w-3.5" />
+              Computerized adaptive test · CAT
+            </span>
+            <div className="space-y-2">
+              <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{READINESS_CAT_EXAM.title}</h2>
+              <p className="max-w-xl text-sm leading-relaxed text-white/75">{READINESS_CAT_EXAM.description}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { icon: Layers3, value: `${readiness.min}–${readiness.max}`, label: "adaptive items" },
+                { icon: Timer, value: `${(readiness.minutes / 60).toFixed(readiness.minutes % 60 === 0 ? 0 : 1)} hours`, label: "exam clock" },
+                { icon: Target, value: "8", label: "client-needs areas" },
+                { icon: ShieldCheck, value: "NGN", label: "case-format items" },
+              ].map((s) => (
+                <div key={s.label} className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
+                  <s.icon className="mb-1 h-4 w-4 text-[#9cc4ff]" />
+                  <div className="text-lg font-bold leading-tight">{s.value}</div>
+                  <div className="text-[10px] text-white/55">{s.label}</div>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <form action={startCustomTestAction}>
+                <input type="hidden" name="examSlug" value={exam.slug} />
+                <input type="hidden" name="kind" value="readiness" />
+                <input type="hidden" name="mode" value="exam" />
+                <input type="hidden" name="adaptive" value="true" />
+                <input type="hidden" name="count" value={String(readiness.max)} />
+                <input type="hidden" name="timeLimitMin" value={String(readiness.minutes)} />
+                <button type="submit" disabled={bankSize < readiness.min} className="btn w-full bg-white font-bold text-[#0b2447] hover:bg-[#eaf2ff] sm:w-auto">
+                  <Play className="h-4 w-4 fill-current" />
+                  Start {readiness.minutes / 60}-hour readiness exam
+                </button>
+              </form>
+              <span className="inline-flex items-center gap-2 text-[11px] text-white/60">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+                No feedback until the end · result report with rationales
+              </span>
+            </div>
+            {bankSize < readiness.min && (
+              <p className="text-[11px] text-amber-200">
+                This bank has {bankSize} questions. At least {readiness.min} are needed to launch the CAT.
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-white/15 bg-[#071a33]/55 p-5 backdrop-blur">
+            <div className="flex items-center justify-between text-xs font-semibold text-white/80">
+              <span>How the adaptive engine works</span>
+              <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] text-emerald-200">Live</span>
+            </div>
+            <ol className="mt-4 space-y-3 text-xs text-white/70">
+              {[
+                ["01", "Every item is chosen from your previous answer and targets your estimated ability."],
+                ["02", `The test never ends before ${readiness.min} items and caps at ${readiness.max} items or ${readiness.minutes / 60} hours.`],
+                ["03", "Items rotate across all eight client-needs categories, not just your strongest area."],
+                ["04", "At the end you get a pass-likelihood estimate, category scores and a 7-day study plan."],
+              ].map(([n, text]) => (
+                <li key={n} className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 font-mono text-[10px] font-bold text-[#9cc4ff]">{n}</span>
+                  <span className="leading-relaxed">{text}</span>
+                </li>
+              ))}
+            </ol>
+            <div className="mt-4 flex items-center gap-2 border-t border-white/10 pt-3 text-[10px] text-white/45">
+              <Info className="h-3.5 w-3.5 shrink-0" />
+              Educational CAT simulation, not the official NCSBN scoring algorithm.
+            </div>
+          </div>
+        </div>
+      </section>
+      )}
+
+      {exam.slug === "nclex-rn" && (
+        <ExamInstructions
+          title="Readiness examination instructions"
+          items={`${readiness.min}–${readiness.max} adaptive items, including opening NGN case studies`}
+          minutes={readiness.minutes}
+          adaptive
+          notes={instructions.readiness}
+        />
+      )}
 
       {/* Where you stand */}
       {latest && level ? (
@@ -210,7 +306,10 @@ export default async function AssessmentsPage({ params }: { params: Promise<{ sl
 
       {/* The six readiness exams */}
       <section className="space-y-3">
-        <SectionHeading title="Readiness exams 1–6" caption="Six fixed 50-question exams, each balanced across the eight client-needs categories and a little harder than the last" />
+        <SectionHeading
+          title="Focused readiness checkpoints"
+          caption="Six fixed 50-item checkpoints for shorter practice sessions. Use the 85–150 item CAT above for the full five-hour simulation."
+        />
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {READINESS_EXAMS.map((r) => {
             const size = setSize.get(`readiness-exam-${r.n}`) ?? 0;

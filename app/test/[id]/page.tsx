@@ -44,6 +44,7 @@ export default async function TestRunnerPage({
       initialItems={data.items}
       initialCases={data.cases}
       labs={labs}
+      candidateName={user.name}
     />
   );
 }

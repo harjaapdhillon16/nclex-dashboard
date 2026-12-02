@@ -2279,4 +2279,8 @@ const C1_F: SeedFlashcard[] = [
   c1f(PPR, "Back pain", "Red flags for cauda equina syndrome?", "Saddle anesthesia, urinary retention or incontinence, bilateral leg weakness and decreased rectal tone."),
 ];
 
-/* @@APPEND@@ */
+/* Aggregate exports consumed by lib/seed/run.ts ---------------------- */
+export const STARTER_QUESTIONS_MEDICAL: SeedQuestion[] = [...S1_Q, ...S2_Q, ...S3_Q, ...C1_Q];
+export const STARTER_MATERIALS_MEDICAL: SeedMaterial[] = [...S1_M, ...S2_M, ...S3_M, ...C1_M];
+export const STARTER_FLASHCARDS_MEDICAL: SeedFlashcard[] = [...S1_F, ...S2_F, ...S3_F, ...C1_F];
+

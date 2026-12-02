@@ -13,6 +13,9 @@ export const FIGURE_CATEGORIES = [
   "EEG & neurological testing",
   "Fetal monitoring",
   "Skin, wounds & burns",
+  "Clinical photographs & findings",
+  "Radiology & diagnostic imaging",
+  "Anatomy & physiology",
   "Procedures & equipment",
 ] as const;
 
@@ -63,6 +66,31 @@ export const FIGURES: FigureDef[] = [
   { key: "diagram-pressure-injury-stages", kind: "diagram", title: "Pressure injury stages 1–4", alt: "Four side-by-side skin cross-sections showing stage 1 non-blanchable redness, stage 2 partial-thickness blister, stage 3 full-thickness loss into fat, stage 4 loss exposing muscle and bone." },
   { key: "diagram-burn-depth", kind: "diagram", title: "Burn depth classification", alt: "Three skin cross-sections showing superficial (epidermis only), partial-thickness (into the dermis) and full-thickness (through the dermis into subcutaneous tissue) burns." },
   { key: "diagram-chest-drainage", kind: "diagram", title: "Three-chamber chest drainage system", alt: "Schematic of a chest drainage unit from the patient to a collection chamber, a water-seal chamber and a suction-control chamber, with the air-leak bubbling and tidaling points marked." },
+
+  // ---------- Clinical photographs / findings (original illustrations) ----------
+  { key: "clinical-cleft-lip", kind: "diagram", title: "Unilateral cleft lip", alt: "Front view of an infant's face showing a complete unilateral cleft of the upper lip extending from the lip margin toward the nostril, with the nose slightly flattened on the affected side." },
+  { key: "clinical-cleft-palate", kind: "diagram", title: "Cleft palate", alt: "Open-mouth view of a palate with a midline cleft running through the hard and soft palate, leaving a communication between the oral and nasal cavities." },
+  { key: "clinical-psoriasis-plaque", kind: "diagram", title: "Psoriasis plaque", alt: "Close-up of a well-demarcated salmon-pink skin plaque covered by silvery-white scale, typical of chronic plaque psoriasis on an extensor surface." },
+  { key: "clinical-eczema", kind: "diagram", title: "Atopic dermatitis (eczema)", alt: "Close-up of an erythematous, dry, excoriated skin patch with small papules and lichenification in a flexural distribution, typical of atopic dermatitis." },
+  { key: "clinical-melanoma-abcde", kind: "diagram", title: "Melanoma: ABCDE assessment", alt: "A pigmented skin lesion labelled with the ABCDE warning signs: Asymmetry, Border irregularity, Colour variation, Diameter greater than 6 mm and Evolving change." },
+  { key: "clinical-herpes-zoster", kind: "diagram", title: "Herpes zoster dermatomal rash", alt: "Torso drawing with a band of grouped vesicles and erythema in a single thoracic dermatome, stopping sharply at the midline." },
+  { key: "clinical-diabetic-foot-ulcer", kind: "diagram", title: "Diabetic foot ulcer", alt: "Sole of a foot showing a punched-out neuropathic ulcer over the metatarsal head with surrounding callus, plus a smaller pressure area on the heel." },
+
+  // ---------- Radiology & diagnostic imaging (schematic plates) ----------
+  { key: "xray-chest-pneumonia", kind: "diagram", title: "Chest X-ray: right lower lobe pneumonia", alt: "Frontal chest radiograph diagram with a dense airspace opacity in the right lower zone obscuring the hemidiaphragm, with air bronchograms and a preserved cardiac silhouette." },
+  { key: "xray-chest-pneumothorax", kind: "diagram", title: "Chest X-ray: tension pneumothorax", alt: "Frontal chest radiograph diagram with a large radiolucent right hemithorax, absent lung markings, a visible pleural edge, mediastinal shift to the left and a depressed right hemidiaphragm." },
+  { key: "xray-bone-fracture", kind: "diagram", title: "X-ray: distal radius fracture", alt: "Radiograph diagram of the wrist with a transverse fracture line through the distal radius, dorsal angulation and soft-tissue swelling." },
+  { key: "ct-head-hemorrhage", kind: "diagram", title: "CT head: intracerebral haemorrhage", alt: "Axial non-contrast CT head diagram showing a hyperdense lentiform collection in the left basal ganglia with surrounding dark oedema and mild midline shift." },
+  { key: "ct-head-ischemic-stroke", kind: "diagram", title: "CT head: acute ischaemic stroke", alt: "Axial non-contrast CT head diagram showing loss of grey-white differentiation and a subtle hypodensity in the right middle cerebral artery territory." },
+
+  // ---------- Anatomy & physiology ----------
+  { key: "anatomy-heart-chambers", kind: "diagram", title: "Heart chambers and valves", alt: "Anterior cut-away view of the heart with right atrium, right ventricle, left atrium, left ventricle, tricuspid, pulmonary, mitral and aortic valves labelled, plus superior and inferior vena cava." },
+  { key: "anatomy-lung-lobes", kind: "diagram", title: "Lung lobes and airways", alt: "Front view of the trachea dividing into right and left main bronchi, with the three right lung lobes and two left lung lobes labelled." },
+  { key: "anatomy-nephron", kind: "diagram", title: "Nephron", alt: "Diagram of a nephron showing the glomerulus, proximal convoluted tubule, loop of Henle, distal convoluted tubule and collecting duct, with filtration and reabsorption sites labelled." },
+  { key: "anatomy-brain-lobes", kind: "diagram", title: "Brain lobes", alt: "Lateral view of the brain with frontal, parietal, temporal and occipital lobes and the cerebellum labelled." },
+  { key: "anatomy-gi-tract", kind: "diagram", title: "Gastrointestinal tract", alt: "Diagram of the gastrointestinal tract from oesophagus to rectum, showing the stomach, liver, gallbladder, pancreas, small intestine and colon." },
+  { key: "anatomy-skin-layers", kind: "diagram", title: "Skin layers", alt: "Cross-section of skin labelling the epidermis, dermis, subcutaneous fat, hair follicle, sweat gland and blood vessels." },
+  { key: "anatomy-thyroid", kind: "diagram", title: "Thyroid gland", alt: "Front view of the neck showing the butterfly-shaped thyroid gland with right and left lobes and the isthmus, positioned over the trachea below the larynx." },
 ];
 
 export const FIGURE_BY_KEY = Object.fromEntries(FIGURES.map((f) => [f.key, f])) as Record<string, FigureDef>;

@@ -11,7 +11,6 @@ type D = Difficulty;
 const E: D = "easy";
 const M: D = "moderate";
 const H: D = "difficult";
-const A: D = "advanced";
 
 const LET = "abcdefgh";
 const optsOf = (t: string[]) => t.map((text, i) => ({ id: LET[i], text }));

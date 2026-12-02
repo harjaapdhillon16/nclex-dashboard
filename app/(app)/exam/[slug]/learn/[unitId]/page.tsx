@@ -7,6 +7,8 @@ import { exams } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { STAGE_LABEL, STAGE_RULES, STAGE_STYLE, getLearningPath, pct, unitFieldName } from "@/lib/learning-path";
 import { MarkdownText } from "@/components/markdown-text";
+import { AIVideoLesson } from "@/components/ai-video-lesson";
+import { materialLessonScenes } from "@/lib/video-lessons";
 import { startCustomTestAction } from "../../../../actions";
 
 export default async function UnitPage({ params }: { params: Promise<{ slug: string; unitId: string }> }) {
@@ -77,7 +79,7 @@ export default async function UnitPage({ params }: { params: Promise<{ slug: str
                         ) : (
                           <FileText className="h-3.5 w-3.5" />
                         )}
-                        {l.kind === "guide" ? "Guide" : l.kind === "video" ? "Video outline" : "Notes"}
+                        {l.kind === "guide" ? "Guide" : l.kind === "video" ? "AI video lesson" : "Notes"}
                       </span>
                       {l.durationMinutes && (
                         <span className="inline-flex items-center gap-1 muted">
@@ -93,6 +95,9 @@ export default async function UnitPage({ params }: { params: Promise<{ slug: str
                 </summary>
                 {l.body && (
                   <div className="border-t border-border bg-muted/20 px-5 py-4 space-y-4">
+                    {l.kind === "video" && (
+                      <AIVideoLesson title={l.title} scenes={materialLessonScenes(l.title, l.summary, l.body)} />
+                    )}
                     <MarkdownText text={l.body} />
                     {l.topicId && l.topicQuestionCount > 0 && (
                       <form action={startCustomTestAction} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3">

@@ -4,7 +4,7 @@ const ECG = "ECG & cardiac rhythms";
 const EEG = "EEG & neurological testing";
 const FHR = "Fetal monitoring";
 
-export const MEDICAL_IMAGES: SeedMedicalImage[] = [
+const MEDICAL_IMAGES_BASE: SeedMedicalImage[] = [
   {
     key: "ecg-waveform-labelled",
     exam: "nclex-rn",
@@ -1277,3 +1277,276 @@ Chest tubes are placed for pneumothorax, hemothorax, pleural effusion, empyema a
 > **Tidaling = patent system; continuous bubbling in the water seal = air leak.** Keep the unit below the chest and never clamp without an order.`,
   },
 ];
+
+/* ------------------------------------------------------------------ */
+/* Clinical findings, imaging and anatomy added for the NCLEX upgrade  */
+/* ------------------------------------------------------------------ */
+const mi = (key: string, category: string, title: string, summary: string, body: string, tags: string[] = []): SeedMedicalImage => ({
+  key,
+  exam: "nclex-rn",
+  category,
+  title,
+  summary,
+  body: body.trim() + "\n",
+  tags,
+});
+
+const CLINICAL = "Clinical photographs & findings";
+const IMAGING = "Radiology & diagnostic imaging";
+const ANATOMY = "Anatomy & physiology";
+
+export const EXTRA_MEDICAL_IMAGES: SeedMedicalImage[] = [
+  mi("clinical-cleft-lip", CLINICAL, "Unilateral cleft lip", "A front-view illustration of a complete unilateral cleft lip and the feeding and surgical priorities.",
+    `## What you are seeing
+A gap in the upper lip on one side, extending from the vermilion border toward the nostril. The nose on the affected side may look flattened. The cleft can be isolated or part of a cleft lip and palate.
+
+## Why it matters
+The opening makes it hard for an infant to form a seal for sucking, so feeding takes longer and the infant swallows more air. There is also a risk of aspiration and ear disease when the palate is involved.
+
+## Nursing priorities
+- Feed upright with a soft, wide-based nipple; pace feeds and burp often.
+- Assess weight, intake and output; refer to a feeding specialist early.
+- Keep the cleft clean; follow the surgical team's preoperative and postoperative instructions.
+- After repair, protect the suture line, avoid prone positioning and use elbow restraints as ordered.
+- Teach parents about hearing surveillance, speech follow-up and dental care.
+
+## Exam tip
+> Cleft lip is a **fusion failure of the frontonasal and maxillary processes**; cleft palate is a failure of the palatal shelves. Feeding support is the first nursing priority.`,
+    ["cleft lip", "newborn", "congenital", "feeding"]),
+  mi("clinical-cleft-palate", CLINICAL, "Cleft palate", "An open-mouth view of a midline palatal cleft with the oral-nasal communication marked.",
+    `## What you are seeing
+A midline opening through the hard palate, soft palate, or both. The oral and nasal cavities communicate, so milk can enter the nose and the infant cannot generate normal negative pressure for sucking.
+
+## Nursing priorities
+- Feed in an upright position with a specialty bottle and nipple; allow frequent pauses.
+- Suction gently only if needed; avoid trauma to the repair.
+- Monitor for aspiration, otitis media and poor weight gain.
+- After repair, avoid straws, hard foods and utensils that can disrupt the suture line; follow the surgeon's diet orders.
+- Reinforce speech therapy and audiology follow-up.
+
+## Exam tip
+> The classic feeding problem in cleft palate is **inability to create suction**, not a swallowing paralysis.`,
+    ["cleft palate", "newborn", "aspiration", "feeding"]),
+  mi("clinical-psoriasis-plaque", CLINICAL, "Chronic plaque psoriasis", "A close-up of a well-demarcated salmon plaque with silvery scale on an extensor surface.",
+    `## What you are seeing
+Raised, well-demarcated salmon-pink plaques covered by silvery-white scale. The elbows, knees, scalp and lower back are typical sites. Removing scale can produce pinpoint bleeding (Auspitz sign).
+
+## Nursing priorities
+- Moisturize and avoid harsh soaps, scratching and skin trauma (Koebner phenomenon).
+- Apply topical corticosteroids or vitamin D analogues as prescribed; teach safe use and skin thinning.
+- Assess for psoriatic arthritis (joint pain, dactylitis, nail changes) and for metabolic syndrome.
+- Phototherapy and systemic biologics need screening and monitoring per protocol.
+- Address stigma and quality of life.
+
+## Exam tip
+> Psoriasis is an **immune-mediated** disease, not an infection. It is not contagious.`,
+    ["psoriasis", "skin", "plaque", "autoimmune"]),
+  mi("clinical-eczema", CLINICAL, "Atopic dermatitis (eczema)", "An erythematous, excoriated flexural skin patch with papules and lichenification.",
+    `## What you are seeing
+Dry, intensely itchy, red patches with small papules, excoriations and thickened skin. In older children and adults it favours the flexures (antecubital and popliteal fossae).
+
+## Nursing priorities
+- Emollients are the foundation: apply liberally after bathing while skin is damp.
+- Topical corticosteroids for flares; use the weakest effective potency and teach correct application.
+- Avoid triggers (harsh soap, heat, wool, fragrance) and keep nails short.
+- Antihistamines at night can help sleep, but they do not treat the inflammation.
+- Screen for secondary bacterial infection (weeping, crusting, fever).
+
+## Exam tip
+> The itch–scratch cycle is the target of care. **Emollient first, steroid for the flare.**`,
+    ["eczema", "atopic dermatitis", "skin", "itching"]),
+  mi("clinical-melanoma-abcde", CLINICAL, "Melanoma — ABCDE warning signs", "A pigmented lesion labelled with asymmetry, border, colour, diameter and evolution.",
+    `## What you are seeing
+A pigmented skin lesion assessed with the ABCDE warning signs:
+- **A**symmetry
+- **B**order irregularity
+- **C**olour variation (multiple shades)
+- **D**iameter greater than 6 mm (pencil eraser)
+- **E**volving (changing size, shape, colour, symptoms)
+
+## Nursing priorities
+- Any evolving or suspicious lesion needs prompt dermatology assessment and biopsy; do not reassure without examination.
+- Teach sun protection, avoid tanning beds and use broad-spectrum sunscreen.
+- Document the lesion with measurements and photographs where policy allows.
+- For a diagnosed melanoma, support staging, wound care and surveillance.
+
+## Exam tip
+> **Evolving** is the most important warning sign. A new or changing mole is not "just a mole".`,
+    ["melanoma", "skin cancer", "abcde", "dermatology"]),
+  mi("clinical-herpes-zoster", CLINICAL, "Herpes zoster dermatomal rash", "Grouped vesicles in a single thoracic dermatome that stops at the midline.",
+    `## What you are seeing
+Pain or burning followed by grouped vesicles on an erythematous base in a band-like distribution. It follows one sensory dermatome and does not cross the midline. The trunk is a common site.
+
+## Nursing priorities
+- Start antiviral therapy (for example aciclovir, valaciclovir) as early as possible, ideally within 72 hours of rash onset.
+- Use contact precautions until the lesions are crusted; avoid exposure of pregnant, immunocompromised and non-immune people.
+- Provide analgesia; neuropathic pain may need gabapentin or a tricyclic.
+- Assess eyes and ears urgently for zoster ophthalmicus or Ramsay Hunt syndrome.
+- Monitor for postherpetic neuralgia.
+
+## Exam tip
+> **Dermatomal, unilateral, does not cross the midline.** That is zoster until proven otherwise.`,
+    ["herpes zoster", "shingles", "dermatome", "vesicles"]),
+  mi("clinical-diabetic-foot-ulcer", CLINICAL, "Diabetic foot ulcer", "A punched-out neuropathic ulcer over a metatarsal head with surrounding callus.",
+    `## What you are seeing
+A painless, punched-out ulcer at a pressure point, often with thick callus. Neuropathy reduces protective sensation, so the patient may not notice the wound until it is deep or infected.
+
+## Nursing priorities
+- Inspect both feet at every visit; use a monofilament to test protective sensation.
+- Offload the ulcer with a total-contact cast or prescribed boot; pressure relief is essential for healing.
+- Debride and dress per wound care, and assess for infection (erythema, warmth, purulence, probing to bone).
+- Check pulses, ankle-brachial index and capillary refill; poor perfusion changes management.
+- Teach daily foot checks, footwear, glucose control and smoking cessation.
+
+## Exam tip
+> A diabetic foot ulcer is usually **neuropathic and painless**. Probe to bone raises concern for osteomyelitis.`,
+    ["diabetic foot", "ulcer", "neuropathy", "wound care"]),
+  mi("xray-chest-pneumonia", IMAGING, "Chest X-ray: right lower lobe pneumonia", "A schematic frontal chest radiograph with a dense right lower-zone opacity and air bronchograms.",
+    `## What you are seeing
+A dense airspace opacity in the right lower zone that obscures the hemidiaphragm. Air bronchograms (dark branching airways within the white opacity) are a classic sign of alveolar consolidation. The cardiac silhouette is generally preserved.
+
+## Nursing priorities
+- Assess oxygenation, respiratory rate, work of breathing, fever and haemodynamic status; recognise sepsis early.
+- Obtain blood cultures and sputum where indicated before antibiotics when this does not delay treatment.
+- Give prescribed antibiotics promptly and review allergies.
+- Provide oxygen to target saturation, hydration and analgesia; encourage coughing and early mobilization.
+- Monitor response and repeat imaging only when clinically indicated.
+
+## Exam tip
+> **Air bronchograms** mean alveolar filling. Think pneumonia, pulmonary oedema or haemorrhage, and correlate with the clinical picture.`,
+    ["x-ray", "pneumonia", "chest imaging", "air bronchogram"]),
+  mi("xray-chest-pneumothorax", IMAGING, "Chest X-ray: tension pneumothorax", "A radiolucent hemithorax with absent lung markings, mediastinal shift and a depressed diaphragm.",
+    `## What you are seeing
+A large black (radiolucent) area with no lung markings, a visible pleural edge and a collapsed lung. In tension, the mediastinum shifts away from the affected side and the hemidiaphragm is pushed down. This is a clinical diagnosis — do not wait for imaging in an unstable patient.
+
+## Nursing priorities
+- Recognise sudden dyspnoea, unilateral chest pain, tachycardia, hypotension and absent breath sounds.
+- Call for urgent help, give high-flow oxygen and prepare for **needle decompression** followed by a chest tube.
+- Monitor respiratory status, oxygen saturation and haemodynamics; anticipate rapid deterioration.
+- After the chest tube, assess tidaling, bubbling, drainage and the insertion site.
+- Provide analgesia and encourage deep breathing once stable.
+
+## Exam tip
+> Tension pneumothorax is a **clinical emergency**. Needle decompression comes before the chest X-ray.`,
+    ["x-ray", "pneumothorax", "tension", "emergency"]),
+  mi("xray-bone-fracture", IMAGING, "X-ray: distal radius fracture", "A wrist radiograph with a transverse distal radius fracture and dorsal angulation.",
+    `## What you are seeing
+A fracture line through the distal radius with dorsal angulation of the distal fragment (Colles-type pattern) and overlying soft-tissue swelling. A fall onto an outstretched hand is the usual mechanism.
+
+## Nursing priorities
+- Assess the six Ps: pain, pallor, pulselessness, paraesthesia, paralysis and poikilothermia.
+- Check radial pulse, capillary refill and median nerve sensation before and after reduction or casting.
+- Elevate, apply cold, and give prescribed analgesia.
+- Teach cast care, sling use and when to return (increasing pain, numbness, swelling, colour change).
+- Arrange follow-up imaging as ordered.
+
+## Exam tip
+> Always document **neurovascular status before and after** any cast, splint or reduction.`,
+    ["x-ray", "fracture", "radius", "neurovascular"]),
+  mi("ct-head-hemorrhage", IMAGING, "CT head: intracerebral haemorrhage", "A hyperdense lentiform collection in the basal ganglia with surrounding oedema and midline shift.",
+    `## What you are seeing
+A bright (hyperdense) collection of acute blood, here in the basal ganglia, with a dark halo of oedema and mild midline shift. Non-contrast CT is the first-line scan because acute blood appears bright.
+
+## Nursing priorities
+- Assess and protect the airway; monitor level of consciousness, pupils, motor function and vital signs.
+- Blood pressure control is a priority per protocol; avoid rapid swings.
+- Reverse anticoagulation when indicated and check coagulation studies.
+- Anticipate neurosurgical review; raise the head of the bed and avoid neck compression if ICP is a concern.
+- Keep the environment calm and cluster care to limit ICP spikes.
+
+## Exam tip
+> On a non-contrast CT, **acute blood is bright**, and **older blood/ischaemia is dark**.`,
+    ["ct", "head", "haemorrhage", "stroke", "icp"]),
+  mi("ct-head-ischemic-stroke", IMAGING, "CT head: acute ischaemic stroke", "Loss of grey-white differentiation and a subtle hypodensity in the MCA territory.",
+    `## What you are seeing
+Subtle loss of grey–white differentiation and swelling in the middle cerebral artery territory, often without obvious low density early on. Non-contrast CT is used first to exclude haemorrhage before thrombolysis.
+
+## Nursing priorities
+- Activate the stroke pathway; record the exact **last known well** time.
+- Assess ABCs, glucose, neurological status and swallow screen; keep the patient nil by mouth until cleared.
+- Prepare for thrombolysis or thrombectomy if within the window and there are no contraindications.
+- Monitor blood pressure per protocol and avoid hypoxia and hyperglycaemia.
+- Position safely, prevent aspiration and begin early rehabilitation.
+
+## Exam tip
+> In acute stroke, **CT excludes bleeding before treatment**; it does not always show the infarct early. Time is brain.`,
+    ["ct", "stroke", "ischaemic", "thrombolysis"]),
+  mi("anatomy-heart-chambers", ANATOMY, "Heart chambers and valves", "A labelled anterior view of the four chambers, valves and great vessels.",
+    `## What you are seeing
+The right atrium receives deoxygenated blood from the superior and inferior vena cava and passes it through the tricuspid valve to the right ventricle, then through the pulmonary valve to the lungs. Oxygenated blood returns to the left atrium, passes through the mitral valve to the left ventricle and leaves through the aortic valve to the body.
+
+## Why it matters
+The left ventricle is thicker because it pumps against systemic pressure. When it fails, pressure backs up into the pulmonary circulation and causes shortness of breath, orthopnoea and pulmonary oedema. Right heart failure backs up into the systemic circulation and causes oedema, jugular venous distension and hepatomegaly.
+
+## Exam tip
+> **Tricuspid = right, mitral = left.** The left ventricle does the hardest work.`,
+    ["heart", "anatomy", "valves", "chambers"]),
+  mi("anatomy-lung-lobes", ANATOMY, "Lung lobes and airways", "The trachea and main bronchi with three right lobes and two left lobes labelled.",
+    `## What you are seeing
+The trachea divides into the right and left main bronchi. The right lung has three lobes (upper, middle, lower); the left has two (upper and lower) because the heart occupies space on that side. The right main bronchus is wider, shorter and more vertical, so aspirated material tends to enter the right lower lobe.
+
+## Nursing priorities
+- Use this anatomy to plan positioning and postural drainage.
+- Listen to all lobes with a systematic pattern; document the site and character of breath sounds.
+- When aspirating a patient, remember the higher risk on the right.
+
+## Exam tip
+> **Right main bronchus is more vertical** → aspiration goes right.`,
+    ["lungs", "anatomy", "aspiration", "lobes"]),
+  mi("anatomy-nephron", ANATOMY, "Nephron", "Glomerulus, proximal tubule, loop of Henle, distal tubule and collecting duct.",
+    `## What you are seeing
+The functional unit of the kidney. The glomerulus filters plasma; the proximal convoluted tubule reabsorbs most sodium, water, glucose and amino acids; the loop of Henle concentrates urine; the distal tubule and collecting duct fine-tune sodium, potassium and acid–base balance under hormonal control.
+
+## Why it matters
+Many drugs are cleared by the kidney, so a falling eGFR changes dosing. Loop diuretics act in the ascending loop; thiazides act in the distal tubule; potassium-sparing diuretics act in the collecting duct. Oliguria can be pre-renal, renal or post-renal.
+
+## Exam tip
+> **Glomerulus filters; tubules reabsorb and secrete; collecting duct is hormonally controlled.**`,
+    ["kidney", "nephron", "anatomy", "diuretics"]),
+  mi("anatomy-brain-lobes", ANATOMY, "Brain lobes", "A lateral view of the frontal, parietal, temporal and occipital lobes and the cerebellum.",
+    `## What you are seeing
+The frontal lobe (executive function, motor), parietal lobe (sensation, body scheme), temporal lobe (memory, hearing), occipital lobe (vision) and cerebellum (balance and coordination). The brainstem sits below and controls vital functions.
+
+## Why it matters
+A stroke or tumour produces signs according to the affected lobe. Frontal lesions can change personality and judgement; parietal lesions can cause neglect; temporal lesions can cause memory or language problems; occipital lesions cause visual field deficits; cerebellar lesions cause ataxia.
+
+## Exam tip
+> Match the deficit to the lobe. **Occipital = vision; temporal = hearing/memory; frontal = behaviour/motor.**`,
+    ["brain", "anatomy", "stroke", "lobes"]),
+  mi("anatomy-gi-tract", ANATOMY, "Gastrointestinal tract", "Oesophagus, stomach, liver, biliary tree, pancreas and bowel in one labelled view.",
+    `## What you are seeing
+Food travels from the oesophagus to the stomach and then the small intestine, where most absorption occurs. The liver and gallbladder supply bile, and the pancreas supplies digestive enzymes and bicarbonate. The colon reabsorbs water and forms stool.
+
+## Nursing priorities
+- Assess abdomen systematically (inspection, auscultation, percussion, palpation), then bowel sounds, distension and pain.
+- After abdominal surgery, monitor for ileus, bleeding and infection.
+- Know the common sites of bleeding: peptic ulcer, varices and lower GI lesions.
+
+## Exam tip
+> **Most nutrient absorption happens in the small intestine**; the colon mainly reclaims water.`,
+    ["gi", "anatomy", "absorption", "liver"]),
+  mi("anatomy-skin-layers", ANATOMY, "Skin layers", "Epidermis, dermis, subcutaneous fat and appendages labelled on a cross-section.",
+    `## What you are seeing
+The epidermis is the outer protective layer; the dermis contains collagen, nerves, blood vessels and glands; subcutaneous fat provides insulation and cushioning. Hair follicles and sweat glands sit in the dermis.
+
+## Why it matters
+Burn depth and pressure injury staging depend on which layers are damaged. Superficial burns involve the epidermis; partial-thickness burns extend into the dermis; full-thickness burns destroy the dermis and may expose fat, muscle or bone.
+
+## Exam tip
+> Stage pressure injuries and describe burns by the **deepest tissue involved**.`,
+    ["skin", "anatomy", "burn", "pressure injury"]),
+  mi("anatomy-thyroid", ANATOMY, "Thyroid gland", "A butterfly-shaped gland over the trachea with right and left lobes and the isthmus.",
+    `## What you are seeing
+The thyroid wraps around the trachea below the larynx. It produces T3 and T4, which regulate metabolism, and calcitonin, which lowers serum calcium. The parathyroid glands sit on its posterior surface and produce parathyroid hormone.
+
+## Nursing priorities
+- After thyroidectomy, monitor for bleeding, airway compromise, hypocalcaemia and voice changes.
+- Know the signs of thyroid storm (fever, tachycardia, agitation) and myxoedema coma (hypothermia, bradycardia, altered consciousness).
+- Thyroid enlargement can compress the trachea and cause dysphagia or stridor.
+
+## Exam tip
+> **Parathyroids sit behind the thyroid** — thyroid surgery can cause hypocalcaemia.`,
+    ["thyroid", "anatomy", "parathyroid", "calcium"]),
+];
+
+export const MEDICAL_IMAGES: SeedMedicalImage[] = [...MEDICAL_IMAGES_BASE, ...EXTRA_MEDICAL_IMAGES];

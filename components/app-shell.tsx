@@ -6,7 +6,9 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   ArrowLeft,
+  ArrowRight,
   BarChart3,
+  Bell,
   Bot,
   BookOpen,
   CalendarDays,
@@ -16,6 +18,7 @@ import {
   FileSpreadsheet,
   FileText,
   FlaskConical,
+  FolderTree,
   GraduationCap,
   Images,
   Layers,
@@ -25,11 +28,13 @@ import {
   Moon,
   PenLine,
   Plus,
+  Settings,
   ShieldAlert,
   Sparkles,
   Sun,
   Type,
   User,
+  Users,
   X,
 } from "lucide-react";
 import { logoutAction } from "@/app/(auth)/actions";
@@ -41,6 +46,14 @@ export type ShellUser = {
   role: "student" | "admin" | "reviewer" | "instructor";
   dailyGoal: number;
   subscriptionStatus: string;
+};
+
+export type ShellAccess = {
+  status: "staff" | "subscriber" | "trial" | "free";
+  label: string;
+  daysLeft: number | null;
+  hasFullAccess: boolean;
+  questionLimit: number | null;
 };
 
 export type ShellExam = {
@@ -67,11 +80,15 @@ const ADD_COURSE = "__add__";
 export function AppShell({
   user,
   enrolledExams,
+  access,
+  unreadNotifications = 0,
   activeExamSlug,
   children,
 }: {
   user: ShellUser;
   enrolledExams: ShellExam[];
+  access: ShellAccess;
+  unreadNotifications?: number;
   activeExamSlug?: string;
   children: React.ReactNode;
 }) {
@@ -91,6 +108,7 @@ export function AppShell({
 
   useEffect(() => {
     try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setScale(localStorage.getItem("qx-text") || "100%");
       setIsDark(document.documentElement.dataset.theme === "dark");
     } catch {
@@ -147,8 +165,8 @@ export function AppShell({
         { href: `/exam/${slug}/learn`, label: "Subjects", icon: GraduationCap },
         ...(currentExam.hasCases ? [{ href: `/exam/${slug}/cases`, label: "Case studies", icon: FlaskConical }] : []),
         { href: `/exam/${slug}/create`, label: "Question bank", icon: PenLine },
-        { href: `/exam/${slug}/assessments`, label: "Readiness exams", icon: ClipboardCheck },
-        ...(slug === "nclex-rn" ? [{ href: `/exam/${slug}/topics`, label: "Topic library", icon: Library }] : []),
+        { href: `/exam/${slug}/assessments`, label: "Readiness exam", icon: ClipboardCheck },
+        ...(slug === "nclex-rn" ? [{ href: `/exam/${slug}/topics`, label: "Study book", icon: Library }] : []),
         { href: `/exam/${slug}/study`, label: "Lessons & videos", icon: BookOpen },
         ...(currentExam.hasCheatSheets ? [{ href: `/exam/${slug}/cheat-sheets`, label: "Cheat sheets", icon: FileText }] : []),
         { href: `/exam/${slug}/flashcards`, label: "Flashcards", icon: Layers },
@@ -172,11 +190,17 @@ export function AppShell({
     },
   ];
   const adminNav = [
-    { href: "/admin", label: "Content", icon: ShieldAlert },
-    { href: "/admin/questions", label: "Review queue", icon: CheckSquare },
-    { href: "/admin/ai", label: "Generate drafts", icon: Sparkles },
+    { href: "/admin", label: "Overview", icon: ShieldAlert },
+    { href: "/admin/questions", label: "Questions", icon: CheckSquare },
+    { href: "/admin/content", label: "Lessons & cards", icon: BookOpen },
+    { href: "/admin/cases", label: "Case studies", icon: FlaskConical },
+    { href: "/admin/media", label: "Clinical images", icon: Images },
     { href: "/admin/courses", label: "Courses", icon: GraduationCap },
+    { href: "/admin/taxonomy", label: "Subjects & topics", icon: FolderTree },
+    { href: "/admin/people", label: "People & access", icon: Users },
+    { href: "/admin/settings", label: "Settings", icon: Settings },
     { href: "/admin/import-export", label: "Import & export", icon: FileSpreadsheet },
+    { href: "/admin/ai", label: "AI drafts", icon: Sparkles },
   ];
 
   const renderSidebarContent = (onNavigate?: () => void) => (
@@ -298,6 +322,31 @@ export function AppShell({
       </div>
 
       <div className="space-y-1 border-t border-white/10 p-3">
+        {access.status === "trial" && (
+          <Link
+            href="/plans"
+            onClick={onNavigate}
+            className="mb-1 flex items-center justify-between gap-2 rounded-lg border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/15"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" />
+              Free study pass
+            </span>
+            <span className="rounded-full bg-amber-300/20 px-2 py-0.5 tabular-nums">
+              {access.daysLeft}d left
+            </span>
+          </Link>
+        )}
+        {access.status === "free" && (
+          <Link
+            href="/plans"
+            onClick={onNavigate}
+            className="mb-1 flex items-center justify-between gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-[11px] font-semibold text-sidebar-fg hover:bg-white/10"
+          >
+            <span>Free plan</span>
+            <span className="text-accent">Upgrade</span>
+          </Link>
+        )}
         {isStaff && !inAdmin && (
           <Link
             href="/admin"
@@ -349,6 +398,7 @@ export function AppShell({
             <X className="h-5 w-5" />
           </button>
         </div>
+        {/* eslint-disable-next-line react-hooks/refs */}
         <div className="flex-1 overflow-y-auto">{renderSidebarContent(() => drawerRef.current?.close())}</div>
       </dialog>
 
@@ -371,6 +421,10 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2">
+            <Link href="/notifications" className="relative rounded-xl border border-border p-2 hover:bg-muted" aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ""}`}>
+              <Bell className="h-4 w-4" />
+              {unreadNotifications > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">{unreadNotifications > 9 ? "9+" : unreadNotifications}</span>}
+            </Link>
             <button
               type="button"
               onClick={cycleTextScale}
@@ -392,6 +446,35 @@ export function AppShell({
             </button>
           </div>
         </header>
+
+        {!inAdmin && access.status === "trial" && (
+          <div className="no-print border-b border-amber-500/25 bg-amber-500/10 px-4 py-2 text-xs sm:px-6">
+            <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+              <p className="flex items-center gap-2 font-medium text-amber-900 dark:text-amber-100">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-300" />
+                <span>
+                  <strong>7-day free study pass</strong> · {access.daysLeft} day{access.daysLeft === 1 ? "" : "s"} left. Every course,
+                  readiness examination, case study and flashcard is unlocked.
+                </span>
+              </p>
+              <Link href="/plans" className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-800 hover:underline dark:text-amber-200">
+                View plans <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
+          </div>
+        )}
+        {!inAdmin && access.status === "free" && (
+          <div className="no-print border-b border-border bg-surface-muted px-4 py-2 text-xs sm:px-6">
+            <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+              <p className="muted">
+                Your free pass has ended. Lessons, cheat sheets and {access.questionLimit} practice questions a day stay free.
+              </p>
+              <Link href="/plans" className="inline-flex shrink-0 items-center gap-1 font-semibold text-accent hover:underline">
+                Unlock timed exams <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
+          </div>
+        )}
 
         <main className="mx-auto w-full max-w-5xl flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
 

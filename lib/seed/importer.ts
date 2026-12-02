@@ -109,6 +109,8 @@ export async function importQuestions(
       clinicalSetting: q.clinicalSetting ?? null,
       tags: q.tags ?? [],
       references: q.references ?? null,
+      imageUrl: (q as { imageUrl?: string }).imageUrl ?? null,
+      imageUrls: (q as { imageUrls?: string[] }).imageUrls ?? [],
       status: opts.status,
       source: opts.source,
       contentHash: hash,

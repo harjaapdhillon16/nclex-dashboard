@@ -2436,3 +2436,29 @@ export const NAPLEX_FLASHCARDS: SeedFlashcard[] = [
   fcNp(NP_PC)("Anticoagulation management", "INR of 4.5 to 10 without bleeding on warfarin?", "Hold dose(s) and recheck; routine vitamin K is not recommended."),
   fcNp(NP_PC)("Hypertension", "Initial therapy for Black adults without HF or CKD?", "A thiazide-type diuretic or a calcium channel blocker."),
 ];
+
+/* Aggregate exports consumed by lib/seed/run.ts ---------------------- */
+export const STARTER_QUESTIONS_DENTAL_PHARMACY: SeedQuestion[] = [
+  ...DAT_QUESTIONS,
+  ...INBDE_QUESTIONS,
+  ...NBDE_QUESTIONS,
+  ...DENTAL_ANATOMY_QUESTIONS,
+  ...DENTAL_SCIENCES_QUESTIONS,
+  ...NAPLEX_QUESTIONS,
+];
+export const STARTER_MATERIALS_DENTAL_PHARMACY: SeedMaterial[] = [
+  ...DAT_MATERIALS,
+  ...INBDE_MATERIALS,
+  ...NBDE_MATERIALS,
+  ...DENTAL_ANATOMY_MATERIALS,
+  ...DENTAL_SCIENCES_MATERIALS,
+  ...NAPLEX_MATERIALS,
+];
+export const STARTER_FLASHCARDS_DENTAL_PHARMACY: SeedFlashcard[] = [
+  ...DAT_FLASHCARDS,
+  ...INBDE_FLASHCARDS,
+  ...NBDE_FLASHCARDS,
+  ...DENTAL_ANATOMY_FLASHCARDS,
+  ...DENTAL_SCIENCES_FLASHCARDS,
+  ...NAPLEX_FLASHCARDS,
+];

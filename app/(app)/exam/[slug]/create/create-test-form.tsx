@@ -56,7 +56,7 @@ export function CreateTestForm({
   initialSystemId?: number;
 }) {
   const [mode, setMode] = useState<Mode>("tutor");
-  const [pool, setPool] = useState<PoolKey>("all");
+  const [pool, setPool] = useState<PoolKey>("unused");
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [wanted, setWanted] = useState(20);
   const [adaptive, setAdaptive] = useState(false);

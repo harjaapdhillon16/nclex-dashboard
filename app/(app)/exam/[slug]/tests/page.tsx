@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import { exams, questions, results, tests } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { startCustomTestAction } from "../../../actions";
+import { ExamInstructions } from "@/components/exam-instructions";
+import { getExamInstructionConfig } from "@/lib/access";
 import { accTone } from "../_ui";
 
 export default async function ExamTestsPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -15,6 +17,7 @@ export default async function ExamTestsPage({ params }: { params: Promise<{ slug
   const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
   if (!exam) notFound();
 
+  const instructions = await getExamInstructionConfig();
   const [{ bankSize }] = await db
     .select({ bankSize: sql<number>`count(*)::int` })
     .from(questions)
@@ -54,6 +57,13 @@ export default async function ExamTestsPage({ params }: { params: Promise<{ slug
           Timed, test-day conditions with no feedback until you finish. Do one when you&apos;ve worked through most units.
         </p>
       </header>
+
+      <ExamInstructions
+        title="Mock exam instructions"
+        items={`${mockQuestions} questions`}
+        minutes={exam.durationMinutes}
+        notes={instructions.mock}
+      />
 
       <section className={`grid grid-cols-1 gap-4 ${supportsAdaptive ? "md:grid-cols-2" : ""}`}>
         <div className="panel panel-pad flex flex-col justify-between gap-4">

@@ -1,14 +1,14 @@
-import { Pool, neonConfig } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-serverless";
-import ws from "ws";
+import { neon } from "@neondatabase/serverless";
+import { drizzle } from "drizzle-orm/neon-http";
 import * as schema from "./schema";
 
-// Node runtime needs a WebSocket implementation for the pooled (transaction-capable) driver.
-if (typeof WebSocket === "undefined") neonConfig.webSocketConstructor = ws;
+/**
+ * Neon HTTP driver: each query is one fetch, with no persistent WebSocket to keep
+ * alive. The application has no multi-statement transactions, so the pooled driver
+ * is unnecessary; the HTTP path is also more tolerant of serverless cold starts and
+ * intermittent socket failures.
+ */
+const sql = neon(process.env.DATABASE_URL ?? "");
 
-const globalForDb = globalThis as unknown as { __pool?: Pool };
-const pool = globalForDb.__pool ?? new Pool({ connectionString: process.env.DATABASE_URL });
-if (process.env.NODE_ENV !== "production") globalForDb.__pool = pool;
-
-export const db = drizzle(pool, { schema });
+export const db = drizzle(sql, { schema });
 export { schema };

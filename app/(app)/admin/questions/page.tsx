@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
-import { Check, Copy, PlusCircle, Trash2 } from "lucide-react";
+import { Check, Copy, Pencil, PlusCircle, Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
 import { exams, questionReviews, questions, QUESTION_STATUSES, type QuestionStatus } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
@@ -105,7 +105,7 @@ function Preview({ type, content, answer }: { type: string; content: unknown; an
 export default async function ReviewQueuePage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; exam?: string; q?: string; source?: string }>;
+  searchParams: Promise<{ status?: string; exam?: string; q?: string; source?: string; saved?: string; error?: string }>;
 }) {
   const sp = await searchParams;
   const staff = await requireUser(["admin", "reviewer", "instructor"]);
@@ -162,13 +162,37 @@ export default async function ReviewQueuePage({
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Review queue</h1>
-        <p className="text-sm muted max-w-2xl">
-          Each question moves draft → initial review → clinical review → editorial review → approved → live. Open one to read it as a
-          learner would, then move it forward or send it back.
-        </p>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Questions</h1>
+          <p className="text-sm muted max-w-2xl">
+            Create, edit and publish questions, answers, rationales and images. Workflow status still moves draft → initial review
+            → clinical review → editorial review → approved → live.
+          </p>
+        </div>
+        <Link href="/admin/questions/new" className="btn btn-primary btn-sm shrink-0">
+          <PlusCircle className="h-3.5 w-3.5" /> New question
+        </Link>
       </header>
+
+      {sp.saved && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
+          Question saved. Published items are already visible in the learner app.
+        </div>
+      )}
+      {sp.error && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
+          {sp.error === "validation"
+            ? "The question could not be validated. Check that the answer key matches the item format."
+            : sp.error === "options"
+              ? "Add at least two answer options and mark the correct one(s)."
+              : sp.error === "duplicate"
+                ? "An identical question already exists in this course."
+                : sp.error === "json"
+                  ? "One of the JSON fields is not valid JSON."
+                  : "The question could not be saved. Check the required fields and try again."}
+        </div>
+      )}
 
       {/* Filters */}
       <form method="get" className="panel panel-pad flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -310,6 +334,10 @@ export default async function ReviewQueuePage({
                     );
                   })}
                   <span className="flex-1" />
+                  <Link href={`/admin/questions/${q.id}`} className="btn btn-secondary btn-sm">
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit
+                  </Link>
                   <form action={duplicateQuestionAction}>
                     <input type="hidden" name="questionId" value={q.id} />
                     <button type="submit" className="btn btn-secondary btn-sm" title="Duplicate as a new draft">

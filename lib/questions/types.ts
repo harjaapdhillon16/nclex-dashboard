@@ -207,6 +207,10 @@ export type SeedQuestion = {
   clinicalSetting?: string;
   tags?: string[]; // e.g. ["priority","delegation","pharmacology","calculation","safety","education"]
   references?: string;
+  /** Primary figure / photograph. `/figures/<key>.svg` resolves to an original SVG. */
+  imageUrl?: string;
+  /** Additional figures for items that need more than one visual. */
+  imageUrls?: string[];
 };
 
 export type CaseSection = {

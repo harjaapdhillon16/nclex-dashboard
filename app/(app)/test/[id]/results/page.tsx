@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   ArrowLeft,
-  Award,
   Calendar,
   CheckCircle2,
   Clock,
@@ -19,7 +18,7 @@ import { requireUser } from "@/lib/auth";
 import { finishTest, taxonomyNames } from "@/lib/tests";
 import { ASSESSMENT_DISCLAIMER, ASSESSMENT_KINDS, assessmentHistory, preparationLevel } from "@/lib/assessments";
 import type { Bucket, Estimate } from "@/lib/scoring";
-import { QUESTION_TYPE_LABELS, type QuestionType } from "@/lib/questions/types";
+import { NCJMM_LABELS, QUESTION_TYPE_LABELS, type NcjmmStep, type QuestionType } from "@/lib/questions/types";
 import { startCustomTestAction } from "../../../actions";
 import { ResultsReviewClient } from "./results-client";
 
@@ -182,9 +181,21 @@ export default async function TestResultsPage({
             <input type="hidden" name="mode" value="tutor" />
             <input type="hidden" name="pool" value="incorrect" />
             <input type="hidden" name="count" value="20" />
+            <button type="submit" className="btn btn-secondary btn-sm">
+              <RotateCcw className="h-3.5 w-3.5" />
+              Retest missed
+            </button>
+          </form>
+          <form action={startCustomTestAction}>
+            <input type="hidden" name="examSlug" value={exam.slug} />
+            <input type="hidden" name="kind" value={test.kind === "readiness" ? "readiness" : "mock"} />
+            <input type="hidden" name="mode" value="exam" />
+            {test.kind === "readiness" && <input type="hidden" name="adaptive" value="true" />}
+            <input type="hidden" name="count" value={test.kind === "readiness" ? "150" : String(exam.mockQuestionCount)} />
+            {test.kind === "readiness" && <input type="hidden" name="timeLimitMin" value="300" />}
             <button type="submit" className="btn btn-primary btn-sm">
               <RotateCcw className="h-3.5 w-3.5" />
-              Retest Missed Questions
+              Retake full exam
             </button>
           </form>
         </div>
@@ -301,6 +312,7 @@ export default async function TestResultsPage({
       {/* Multi-Axis Performance Breakdowns */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {renderBucketList("Category & Blueprint Section Performance", bd.category)}
+        {renderBucketList("Clinical Judgment — NCSBN Model", bd.ncjmm, NCJMM_LABELS as Record<NcjmmStep, string>)}
         {renderBucketList("Subject Performance", bd.subject)}
         {renderBucketList("Body System Performance", bd.system)}
         {renderBucketList("Question Format Performance (NGN & Classic)", bd.type, QUESTION_TYPE_LABELS)}

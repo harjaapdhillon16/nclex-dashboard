@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { Eye, EyeOff, Lock, Mail, User } from "lucide-react";
+import { CalendarCheck, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { registerAction, type AuthActionState } from "../actions";
 
 const initialState: AuthActionState = {};
@@ -14,9 +14,13 @@ export default function RegisterPage() {
   return (
     <div className="space-y-6">
       <div>
+        <span className="chip mb-3 border-amber-500/40 bg-amber-500/10 font-semibold text-amber-800 dark:text-amber-200">
+          <CalendarCheck className="h-3.5 w-3.5" />
+          7 days free · everything unlocked
+        </span>
         <h2 className="text-2xl font-bold tracking-tight">Create your QREXq account</h2>
         <p className="mt-1 text-sm muted">
-          Start preparing for NCLEX-RN, IELTS, USMLE, MCAT, and 40+ international exams.
+          Start preparing for NCLEX-RN, IELTS, USMLE, MCAT, and 40+ international exams. No card required.
         </p>
       </div>
 

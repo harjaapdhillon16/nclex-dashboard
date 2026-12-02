@@ -2,8 +2,8 @@
 
 import { useActionState, useState, use } from "react";
 import Link from "next/link";
-import { Eye, EyeOff, Lock, Mail, Sparkles } from "lucide-react";
-import { loginAction, demoLoginAction, type AuthActionState } from "../actions";
+import { ArrowRight, CalendarCheck, Eye, EyeOff, Lock, Mail, Sparkles } from "lucide-react";
+import { loginAction, demoLoginAction, startFreeTrialAction, type AuthActionState } from "../actions";
 
 const initialState: AuthActionState = {};
 
@@ -15,7 +15,6 @@ export default function LoginPage({
   const params = use(searchParams);
   const [state, formAction, pending] = useActionState(loginAction, initialState);
   const [showPassword, setShowPassword] = useState(false);
-  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
 
   return (
     <div className="space-y-6">
@@ -25,6 +24,23 @@ export default function LoginPage({
           Access your exam courses, NGN case studies, analytics, and admin workspace.
         </p>
       </div>
+
+      <form action={startFreeTrialAction} className="rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-50 to-orange-50 p-4 dark:from-amber-500/10 dark:to-orange-500/10">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-300">
+            <CalendarCheck className="h-5 w-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-amber-950 dark:text-amber-100">Start studying free</div>
+            <p className="mt-0.5 text-xs text-amber-800/80 dark:text-amber-100/75">
+              7 days of full access. No payment details. All NCLEX lessons, questions and timed exams.
+            </p>
+          </div>
+        </div>
+        <button type="submit" className="btn mt-3 w-full bg-amber-500 font-bold text-amber-950 hover:bg-amber-400">
+          Start 7-day free study <ArrowRight className="h-4 w-4" />
+        </button>
+      </form>
 
       {state.error && (
         <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
@@ -120,26 +136,6 @@ export default function LoginPage({
             </button>
           </form>
         </div>
-      </div>
-
-      <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => setOauthNotice("Google OAuth sign-in is ready to wire once GOOGLE_CLIENT_ID is added to .env.local.")}
-            className="btn btn-secondary text-xs"
-          >
-            Continue with Google
-          </button>
-          <button
-            type="button"
-            onClick={() => setOauthNotice("Apple OAuth sign-in is ready to wire once APPLE_CLIENT_ID is added to .env.local.")}
-            className="btn btn-secondary text-xs"
-          >
-            Continue with Apple
-          </button>
-        </div>
-        {oauthNotice && <p className="text-xs muted text-center">{oauthNotice}</p>}
       </div>
 
       <p className="text-center text-sm muted">

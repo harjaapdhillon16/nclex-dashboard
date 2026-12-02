@@ -3,13 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node lib/build-css.mjs && next dev",
-    "build": "node lib/build-css.mjs && next build",
+    "dev": "node lib/build-css.mjs && tsx lib/build-figures.tsx && next dev",
+    "build": "node lib/build-css.mjs && tsx lib/build-figures.tsx && next build",
     "css:build": "node lib/build-css.mjs",
     "start": "next start",
     "lint": "eslint",
     "db:push": "drizzle-kit push",
-    "db:seed": "node --env-file=.env.local --import tsx lib/seed/run.ts"
+    "db:seed": "node --env-file=.env.local --import tsx lib/seed/run.ts",
+    "figures:build": "tsx lib/build-figures.tsx",
+    "db:generate-questions": "node --env-file=.env.local --import tsx lib/seed/generate-topic-questions.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

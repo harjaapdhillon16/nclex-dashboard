@@ -1,8 +1,9 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { enrollments, exams, medicalImages, studyMaterials } from "@/lib/db/schema";
+import { enrollments, exams, medicalImages, notifications, studyMaterials, users } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
+import { getAccess } from "@/lib/access";
 import type { ShellExam, ShellUser } from "@/components/app-shell";
 
 export async function getShellData() {
@@ -65,6 +66,26 @@ export async function getShellData() {
     enrolledExams = enrolledExams.map((e) => ({ ...e, hasCheatSheets: sheetSet.has(e.id), hasImages: imageSet.has(e.id) }));
   }
 
+  // Expire the pass and create a single in-app notification the first time it lapses.
+  if (user.role === "student" && user.subscriptionStatus === "trial" && user.trialEndsAt && user.trialEndsAt.getTime() <= Date.now()) {
+    const [existing] = await db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(and(eq(notifications.userId, user.id), eq(notifications.kind, "trial_expired")))
+      .limit(1);
+    if (!existing) {
+      await db.insert(notifications).values({
+        userId: user.id,
+        kind: "trial_expired",
+        title: "Your free study pass has ended",
+        body: "Lessons, cheat sheets and a daily practice allowance remain free. Choose a plan to unlock timed readiness and mock exams again.",
+        href: "/plans",
+      });
+      await db.update(users).set({ subscriptionStatus: "free" }).where(eq(users.id, user.id));
+      user.subscriptionStatus = "free";
+    }
+  }
+
   const shellUser: ShellUser = {
     id: user.id,
     name: user.name,
@@ -73,10 +94,17 @@ export async function getShellData() {
     dailyGoal: user.dailyGoal,
     subscriptionStatus: user.subscriptionStatus,
   };
+  const access = await getAccess(user);
+  const [unreadRow] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(notifications)
+    .where(and(eq(notifications.userId, user.id), sql`${notifications.readAt} is null`));
 
   return {
     user,
     shellUser,
+    access,
+    unreadNotifications: Number(unreadRow?.n ?? 0),
     enrolledExams,
   };
 }

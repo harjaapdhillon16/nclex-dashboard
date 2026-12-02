@@ -80,16 +80,33 @@ body {
   .table th { @apply px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide; color: var(--text-muted); border-bottom: 1px solid var(--border); }
   .table td { @apply px-3 py-3 align-top; border-bottom: 1px solid var(--border-subtle); }
   .table tr:hover td { background: color-mix(in oklab, var(--surface-muted) 60%, transparent); }
-  .prose-qx h1 { @apply text-2xl font-bold mt-2 mb-3; }
-  .prose-qx h2 { @apply text-lg font-semibold mt-6 mb-2; }
-  .prose-qx h3 { @apply text-base font-semibold mt-4 mb-1.5; }
-  .prose-qx p { @apply my-2 leading-7; }
-  .prose-qx ul { @apply my-2 list-disc pl-6 space-y-1; }
-  .prose-qx ol { @apply my-2 list-decimal pl-6 space-y-1; }
-  .prose-qx blockquote { @apply my-3 rounded-xl px-4 py-3; background: var(--accent-subtle); border-left: 3px solid var(--accent); }
+  .prose-qx { font-size: 1rem; line-height: 1.78; color: var(--foreground); max-width: 76ch; }
+  .prose-qx > :first-child { margin-top: 0; }
+  .prose-qx > :last-child { margin-bottom: 0; }
+  .prose-qx h1 { @apply mt-1 mb-4 font-bold tracking-tight; font-size: clamp(1.65rem, 2.4vw, 2.1rem); line-height: 1.16; }
+  .prose-qx h2 { @apply mt-8 mb-3 font-semibold tracking-tight; font-size: clamp(1.25rem, 1.6vw, 1.45rem); line-height: 1.3; padding-bottom: .45rem; border-bottom: 1px solid var(--border-subtle); }
+  .prose-qx h3 { @apply mt-6 mb-2 font-semibold; font-size: 1.08rem; line-height: 1.4; }
+  .prose-qx h4 { @apply mt-4 mb-1.5 font-semibold text-sm uppercase tracking-wide; color: var(--text-secondary); }
+  .prose-qx p { @apply my-3.5; line-height: 1.78; }
+  .prose-qx ul { @apply my-3.5 list-disc pl-6 space-y-1.5; }
+  .prose-qx ol { @apply my-3.5 list-decimal pl-6 space-y-1.5; }
+  .prose-qx li > p { margin-block: .35rem; }
+  .prose-qx strong { font-weight: 650; color: var(--foreground); }
+  .prose-qx blockquote { @apply my-5 rounded-xl px-4 py-3 leading-relaxed; background: var(--accent-subtle); border-left: 3px solid var(--accent); }
   .prose-qx code { @apply rounded px-1 py-0.5 text-[0.9em]; background: var(--surface-muted); }
-  .prose-qx table { @apply my-3 w-full text-sm; }
-  .prose-qx th, .prose-qx td { @apply px-2 py-1.5 text-left; border-bottom: 1px solid var(--border); }
+  .prose-qx pre { @apply my-4 overflow-x-auto rounded-xl p-4 text-xs leading-relaxed; background: var(--surface-muted); }
+  .prose-qx pre code { background: transparent; padding: 0; }
+  .prose-qx table { @apply my-4 w-full text-sm; border-collapse: collapse; }
+  .prose-qx th, .prose-qx td { @apply px-3 py-2 text-left align-top; border-bottom: 1px solid var(--border); }
+  .prose-qx th { @apply text-xs font-bold uppercase tracking-wide; background: var(--surface-muted); color: var(--text-secondary); }
+  .prose-qx img { @apply my-4 h-auto max-w-full rounded-xl border border-border; }
+  .prose-qx hr { @apply my-7; border: 0; border-top: 1px solid var(--border); }
+  .prose-qx a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  @media (max-width: 640px) {
+    .prose-qx { font-size: .975rem; line-height: 1.72; }
+    .prose-qx h2 { margin-top: 1.75rem; }
+    .prose-qx table { display: block; overflow-x: auto; white-space: nowrap; }
+  }
 }
 
 /* Highlight-text interaction */
@@ -128,6 +145,20 @@ dialog::backdrop {
 }
 
 /* Landing page: scrolling announcement bar and dotted-grid canvas */
+@keyframes qx-scene-in {
+  from { opacity: 0; transform: translateY(10px) scale(.995); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.qx-scene { animation: qx-scene-in .45s ease both; }
+@keyframes qx-line-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.qx-scene-line { opacity: 0; animation: qx-line-in .45s ease forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .qx-scene, .qx-scene-line { animation: none; opacity: 1; }
+}
+
 @keyframes qx-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 .qx-marquee { animation: qx-marquee 45s linear infinite; }
 @keyframes qx-float { 0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-8px) rotate(var(--r, 0deg)); } }

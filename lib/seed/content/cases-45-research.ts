@@ -2,8 +2,6 @@
  * Comprehensive NGN Research Dossiers & Unfolding 6-Step Case Studies
  * for all 45 Final Case Study Topics across the 8 Body Systems.
  */
-import type { SeedCaseStudy, NcjmmStep } from "@/lib/questions/types";
-
 export type CaseTopicDossier = {
   no: number; // 1..45
   systemGroup: string; // e.g. "1. Renal / Urinary System"

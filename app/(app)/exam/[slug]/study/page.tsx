@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq, ne } from "drizzle-orm";
-import { ArrowLeft, BookOpen, ChevronDown, Clock, FileText, Video } from "lucide-react";
+import { ArrowLeft, BookOpen, Clock, FileText, Video } from "lucide-react";
 import { db } from "@/lib/db";
 import { exams, studyMaterials } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { taxonomyNames } from "@/lib/tests";
-import { MarkdownText } from "@/components/markdown-text";
 
 export default async function ExamStudyMaterialsPage({
   params,
@@ -78,46 +77,26 @@ export default async function ExamStudyMaterialsPage({
         <div className="panel panel-pad text-sm muted">There are no study notes for {exam.shortName} yet.</div>
       )}
       <div className="space-y-3">
-        {filtered.map((m, idx) => {
+        {filtered.map((m) => {
           const topicName = m.topicId ? taxMap.get(m.topicId)?.name : null;
           return (
-            <details key={m.id} open={idx === 0} className="panel group overflow-hidden">
-              <summary className="cursor-pointer list-none p-5 flex items-start justify-between gap-4 hover:bg-muted/40 transition select-none">
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="chip bg-accent-subtle text-accent border-accent/25 capitalize font-semibold">
-                      {m.kind === "video" ? (
-                        <Video className="h-3.5 w-3.5" />
-                      ) : m.kind === "guide" ? (
-                        <BookOpen className="h-3.5 w-3.5" />
-                      ) : (
-                        <FileText className="h-3.5 w-3.5" />
-                      )}
-                      {m.kind}
-                    </span>
-                    {topicName && <span className="chip bg-muted/60">{topicName}</span>}
-                    {m.durationMinutes && (
-                      <span className="inline-flex items-center gap-1 muted">
-                        <Clock className="h-3 w-3" />
-                        {m.durationMinutes} min read
-                      </span>
-                    )}
-                  </div>
-                  <h2 className="text-base font-bold">{m.title}</h2>
-                  {m.summary && <p className="text-xs muted">{m.summary}</p>}
+            <Link key={m.id} href={`/exam/${exam.slug}/study/${m.id}`} className="panel group flex items-start justify-between gap-4 p-5 transition hover:border-accent/40 hover:bg-muted/20">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="chip bg-accent-subtle text-accent border-accent/25 capitalize font-semibold">
+                    {m.kind === "video" ? <Video className="h-3.5 w-3.5" /> : m.kind === "guide" ? <BookOpen className="h-3.5 w-3.5" /> : <FileText className="h-3.5 w-3.5" />}
+                    {m.kind}
+                  </span>
+                  {topicName && <span className="chip bg-muted/60">{topicName}</span>}
+                  {m.durationMinutes && <span className="inline-flex items-center gap-1 muted"><Clock className="h-3 w-3" /> {m.durationMinutes} min read</span>}
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold muted group-open:bg-accent-subtle group-open:text-accent shrink-0">
-                  <span>Read Guide</span>
-                  <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-                </span>
-              </summary>
-
-              {m.body && (
-                <div className="border-t border-border bg-muted/20 px-5 py-4">
-                  <MarkdownText text={m.body} />
-                </div>
-              )}
-            </details>
+                <h2 className="text-base font-bold">{m.title}</h2>
+                {m.summary && <p className="text-xs leading-relaxed muted">{m.summary}</p>}
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold muted group-hover:bg-accent-subtle group-hover:text-accent">
+                Read guide
+              </span>
+            </Link>
           );
         })}
       </div>

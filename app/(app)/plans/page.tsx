@@ -1,34 +1,82 @@
 import { asc, eq } from "drizzle-orm";
-import { CheckCircle2, CreditCard, ShieldCheck } from "lucide-react";
+import { CalendarClock, CheckCircle2, CreditCard, LockKeyhole, ShieldCheck, Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
 import { plans, settings } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
+import { getAccess } from "@/lib/access";
 
-export default async function PlansPage() {
+export default async function PlansPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ locked?: string; limit?: string }>;
+}) {
   const user = await requireUser();
+  const sp = await searchParams;
   const planRows = await db.select().from(plans).where(eq(plans.active, true)).orderBy(asc(plans.displayOrder));
   const [paySetting] = await db.select().from(settings).where(eq(settings.key, "payments")).limit(1);
   const paymentsEnabled = Boolean((paySetting?.value as { enabled?: boolean } | undefined)?.enabled);
+  const access = await getAccess(user);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Flexible Multi-Course Subscription Plans</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Plans &amp; access</h1>
           <p className="text-xs sm:text-sm muted">
-            Individual Examination Course, Nurse Abroad Bundle (NCLEX-RN + IELTS), All-Access Premium, and Institution Seat Licensing.
+            Your free study pass unlocks every course. After it ends, keep the free plan or choose full access.
           </p>
         </div>
-        <span className="chip bg-accent-subtle text-accent border-accent/25">
-          Current Status: <strong className="capitalize ml-1">{user.subscriptionStatus}</strong>
+        <span className={`chip border ${access.status === "trial" ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200" : "border-accent/25 bg-accent-subtle text-accent"}`}>
+          {access.status === "trial" ? <Sparkles className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+          {access.label}
         </span>
       </div>
+
+      {sp.locked && (
+        <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm">
+          <div className="flex items-start gap-3">
+            <LockKeyhole className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div>
+              <strong>This timed assessment needs full access.</strong>
+              <p className="mt-1 text-xs muted">
+                Readiness examinations, mock exams and full assessments are included in the free study pass and every paid plan.
+                Lessons, cheat sheets and daily practice remain available on the free plan.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+      {sp.limit && (
+        <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm">
+          <div className="flex items-start gap-3">
+            <CalendarClock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div>
+              <strong>You have used today&apos;s free questions.</strong>
+              <p className="mt-1 text-xs muted">Your allowance resets at midnight, or choose a plan for unlimited practice.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {access.status === "trial" && (
+        <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-sm flex items-start gap-3">
+          <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <div>
+            <strong>{access.daysLeft} day{access.daysLeft === 1 ? "" : "s"} left in your free study pass.</strong>
+            <p className="mt-1 text-xs muted">
+              You can open every course, practice question, case study, flashcard, cheat sheet and readiness examination right now.
+              No card is required during the trial.
+            </p>
+          </div>
+        </div>
+      )}
 
       {!paymentsEnabled && (
         <div className="rounded-2xl border border-accent/30 bg-accent-subtle/50 p-4 text-xs flex items-center gap-3">
           <ShieldCheck className="h-5 w-5 text-accent shrink-0" />
           <div>
-            <strong>Payment Gateway Standby Mode:</strong> Live checkout is disabled by default per platform configuration. All courses, NGN case studies, 100-question assessments, and mock exams are unlocked for evaluation and administrator assignment.
+            <strong>Payment gateway standby:</strong> live checkout is disabled in this environment. Plans are shown for
+            evaluation and an administrator can assign access manually; your free pass remains fully usable.
           </div>
         </div>
       )}

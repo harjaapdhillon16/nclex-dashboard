@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { CheckCircle2, XCircle } from "lucide-react";
 
 type Report = {
@@ -88,9 +89,9 @@ export function ImportForm({ exams }: { exams: { slug: string; name: string }[] 
                 </ul>
               )}
               {report.created > 0 && (
-                <a href="/admin/questions?source=import" className="font-semibold text-accent underline">
+                <Link href="/admin/questions?source=import" className="font-semibold text-accent underline">
                   Review the imported drafts →
-                </a>
+                </Link>
               )}
             </>
           )}

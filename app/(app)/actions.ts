@@ -5,19 +5,17 @@ import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
-  bookmarks,
   enrollments,
   exams,
   flashcardProgress,
-  notes,
   notifications,
-  questionReports,
   users,
   type TestKind,
 } from "@/lib/db/schema";
 import { hashPassword, requireUser, verifyPassword } from "@/lib/auth";
 import { createTest, type TestConfig } from "@/lib/tests";
 import { audit } from "@/lib/security";
+import { getAccess, PREMIUM_TEST_KINDS, questionsAnsweredToday } from "@/lib/access";
 
 export async function enrollExamAction(formData: FormData) {
   const user = await requireUser();
@@ -53,9 +51,21 @@ export async function startCustomTestAction(formData: FormData) {
   const kind = (String(formData.get("kind") ?? "custom") as TestKind) || "custom";
   const mode = (String(formData.get("mode") ?? "tutor") as "tutor" | "timed" | "exam") || "tutor";
   const pool = (String(formData.get("pool") ?? "all") as TestConfig["pool"]) || "all";
-  const count = Math.max(1, Math.min(250, Number(formData.get("count") ?? 25) || 25));
+  const requestedCount = Math.max(1, Math.min(250, Number(formData.get("count") ?? 25) || 25));
   const timeLimitRaw = formData.get("timeLimitMin");
   const timeLimitMin = timeLimitRaw && String(timeLimitRaw).trim() !== "" ? Number(timeLimitRaw) : null;
+
+  const access = await getAccess(user);
+  if (PREMIUM_TEST_KINDS.has(kind) && !access.hasFullAccess) {
+    redirect(`/plans?locked=${encodeURIComponent(kind)}`);
+  }
+  let count = requestedCount;
+  if (!access.hasFullAccess && access.questionLimit != null) {
+    const used = await questionsAnsweredToday(user.id);
+    const remaining = Math.max(0, access.questionLimit - used);
+    if (remaining === 0) redirect("/plans?limit=1");
+    count = Math.min(count, remaining);
+  }
 
   const parseNums = (key: string) =>
     formData

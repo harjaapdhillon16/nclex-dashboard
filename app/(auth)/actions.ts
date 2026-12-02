@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import { authTokens, enrollments, exams, notifications, users } from "@/lib/db/s
 import { clientIp, createSession, destroySession, getCurrentUser, hashPassword, newToken, sha256, verifyPassword } from "@/lib/auth";
 import { audit, rateLimit } from "@/lib/security";
 import { appOrigin, sendEmail } from "@/lib/email";
+import { getAccessConfig } from "@/lib/access";
 
 export type AuthActionState = {
   error?: string;
@@ -91,6 +93,60 @@ export async function demoLoginAction(formData: FormData) {
   redirect(user.role === "admin" || user.role === "reviewer" ? "/admin" : "/dashboard");
 }
 
+/**
+ * One-click "START STUDY FREE": creates a real student account with a seven-day
+ * all-access pass, signs the visitor in and drops them on the dashboard. No payment
+ * details and no email round-trip are needed to explore the product.
+ */
+export async function startFreeTrialAction(formData: FormData) {
+  const ip = await clientIp();
+  const allowed = await rateLimit(`trial:${ip}`, 6, 600);
+  if (!allowed) redirect("/register?error=rate");
+
+  const { trialDays } = await getAccessConfig();
+  const trialEndsAt = new Date(Date.now() + trialDays * 86_400_000);
+  const suffix = randomBytes(8).toString("hex");
+  const email = `guest-${suffix}@trial.qrexq.local`;
+  const passwordHash = await hashPassword(randomBytes(24).toString("base64url"));
+  const requestedName = String(formData.get("name") ?? "").trim();
+  const name = requestedName.length >= 2 ? requestedName.slice(0, 120) : "Guest Learner";
+
+  const [created] = await db
+    .insert(users)
+    .values({
+      name,
+      email,
+      passwordHash,
+      role: "student",
+      studyLevel: "Nursing Graduate / First-time Test Taker",
+      dailyGoal: 50,
+      subscriptionStatus: "trial",
+      trialEndsAt,
+      emailVerifiedAt: new Date(),
+      lastLoginAt: new Date(),
+    })
+    .returning();
+
+  const requestedSlug = String(formData.get("examSlug") ?? "nclex-rn").trim() || "nclex-rn";
+  const [selectedExam] = await db.select({ id: exams.id, slug: exams.slug }).from(exams).where(eq(exams.slug, requestedSlug)).limit(1);
+  const [nclex] = selectedExam ? [selectedExam] : await db.select({ id: exams.id, slug: exams.slug }).from(exams).where(eq(exams.slug, "nclex-rn")).limit(1);
+  if (nclex) {
+    await db.insert(enrollments).values({ userId: created.id, examId: nclex.id }).onConflictDoNothing();
+  }
+
+  await db.insert(notifications).values({
+    userId: created.id,
+    kind: "welcome",
+    title: `Your ${trialDays}-day free study pass is active`,
+    body: "Every lesson, question bank, case study, readiness examination and mock exam is unlocked. Start with the NCLEX-RN readiness examination or build a practice test.",
+    href: "/exam/nclex-rn/assessments",
+  });
+
+  await createSession({ id: created.id, role: created.role, name: created.name });
+  await audit(created.id, "auth.start_free_trial", "user", created.id, { trialDays, exam: requestedSlug }, ip);
+  redirect(`/exam/${nclex?.slug ?? "nclex-rn"}?welcome=trial`);
+}
+
 export async function registerAction(_prev: AuthActionState, formData: FormData): Promise<AuthActionState> {
   const ip = await clientIp();
   const allowed = await rateLimit(`register:${ip}`, 10, 600);
@@ -116,6 +172,8 @@ export async function registerAction(_prev: AuthActionState, formData: FormData)
   }
 
   const passwordHash = await hashPassword(password);
+  const { trialDays } = await getAccessConfig();
+  const trialEndsAt = new Date(Date.now() + trialDays * 86_400_000);
   const [created] = await db
     .insert(users)
     .values({
@@ -126,6 +184,9 @@ export async function registerAction(_prev: AuthActionState, formData: FormData)
       studyLevel: studyLevel || "Nursing Student / Graduate",
       targetExamDate: targetExamDate || null,
       dailyGoal: 50,
+      subscriptionStatus: "trial",
+      trialEndsAt,
+      emailVerifiedAt: new Date(),
       lastLoginAt: new Date(),
     })
     .returning();
@@ -139,27 +200,12 @@ export async function registerAction(_prev: AuthActionState, formData: FormData)
       .onConflictDoNothing();
   }
 
-  const tok = newToken();
-  await db.insert(authTokens).values({
-    userId: created.id,
-    tokenHash: tok.hash,
-    kind: "verify_email",
-    expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
-  });
-  const verifyUrl = `${appOrigin()}/verify-email?token=${encodeURIComponent(tok.raw)}`;
-  await sendEmail({
-    to: created.email,
-    subject: "Verify your QREXq email address",
-    text: `Welcome to QREXq, ${created.name}! Verify your email address: ${verifyUrl}`,
-    actionUrl: verifyUrl,
-  });
-
   await db.insert(notifications).values({
     userId: created.id,
     kind: "welcome",
-    title: "Welcome to QREXq — verify your email",
-    body: "Your NCLEX-RN course is ready. Click to confirm your email address or start your first practice test.",
-    href: `/verify-email?token=${encodeURIComponent(tok.raw)}`,
+    title: `Welcome to QREXq — your ${trialDays}-day free pass is active`,
+    body: "Your NCLEX-RN course and every study module are unlocked for seven days. Start with the readiness examination or build a practice test.",
+    href: "/exam/nclex-rn/assessments",
   });
 
   await createSession({ id: created.id, role: created.role, name: created.name });

@@ -128,11 +128,12 @@ export default async function ExamHomePage({ params }: { params: Promise<{ slug:
             </button>
           </form>
           {[
-            { href: `/exam/${exam.slug}/create`, icon: PenLine, title: "Create Test", sub: "Build a test from any subjects, up to 85 questions" },
-            { href: `/exam/${exam.slug}/assessments`, icon: Gauge, title: "Readiness exams", sub: "Gauge how ready you are to pass" },
+            { href: `/exam/${exam.slug}/create`, icon: PenLine, title: "Create Test", sub: "Build a test from any subject or topic" },
+            { href: `/exam/${exam.slug}/assessments`, icon: Gauge, title: "Readiness exam", sub: "CAT simulation · 85–150 items · 5 hours" },
             { href: `/exam/${exam.slug}/analytics`, icon: BarChart3, title: "Performance", sub: "See if you are ready to pass" },
             { href: `/exam/${exam.slug}/tests`, icon: ClipboardList, title: "Previous tests", sub: "Review past test attempts" },
             { href: `/exam/${exam.slug}/flashcards`, icon: Layers, title: "Flashcards", sub: `${totals.cards} cards, spaced repetition` },
+            ...(exam.slug === "nclex-rn" ? [{ href: `/exam/${exam.slug}/topics`, icon: BookOpen, title: "Study book", sub: "Chapter-wise digital nursing textbook" }] : []),
           ].map((a) => (
             <Link key={a.title} href={a.href} className="group flex items-center gap-3 rounded-xl bg-white px-3.5 py-3 text-slate-900 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#5b4ee6]/10 text-[#5b4ee6]">
@@ -314,7 +315,7 @@ export default async function ExamHomePage({ params }: { params: Promise<{ slug:
               ...(exam.features?.caseStudies !== false
                 ? [{ href: `/exam/${exam.slug}/cases`, icon: FlaskConical, title: "Case studies", sub: "Multi-step clinical judgment cases" }]
                 : []),
-              { href: `/exam/${exam.slug}/assessments`, icon: Gauge, title: "Readiness exams", sub: "Full-length assessments with a pass-likelihood estimate" },
+              { href: `/exam/${exam.slug}/assessments`, icon: Gauge, title: "Readiness exam", sub: "Adaptive 85–150 item simulation with a full report" },
               { href: `/exam/${exam.slug}/tests`, icon: ClipboardList, title: "Timed mock exams", sub: `${exam.mockQuestionCount} questions in ${exam.durationMinutes} minutes` },
             ].map((r) => (
               <Link key={r.title} href={r.href} className="flex items-center gap-3 px-4 py-3 transition hover:bg-muted/50">
