@@ -1,6 +1,7 @@
-import { ArrowDown, ArrowUp, MessageSquareQuote, Plus, Save, Star, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, MessageSquareQuote, Plus, Save, Star, Trash2 } from "lucide-react";
 import { requirePermission } from "@/lib/permissions";
 import { getTestimonials, type Testimonial } from "@/lib/testimonials";
+import { TestimonialCard } from "@/components/testimonial-card";
 import { addTestimonialAction, deleteTestimonialAction, moveTestimonialAction, updateTestimonialAction } from "../testimonial-actions";
 
 export const metadata = { title: "Testimonials · Admin" };
@@ -61,6 +62,33 @@ export default async function AdminTestimonialsPage({ searchParams }: { searchPa
 
       {sp.saved && <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">Saved. The landing page is updated.</div>}
       {sp.error && <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">Add a name and a quote.</div>}
+
+      {list.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="flex items-center gap-2 text-sm font-bold"><Eye className="h-4 w-4 text-accent" /> Preview</h2>
+          <p className="text-xs muted">Exactly as the cards look on the landing page, in the same order. Hidden ones are shown here only, marked “Not on the site”.</p>
+          <div className="rounded-2xl bg-[#f6f8fc] p-4 text-slate-900 sm:p-6">
+            <p className="text-center text-xs font-bold uppercase tracking-[0.18em] text-[#1b5ea8]">Learner stories</p>
+            <p className="mt-2 text-center text-2xl font-extrabold tracking-tight">What learners say</p>
+            <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {list.map((t, i) => {
+                // Colours follow the position among shown cards, as on the landing page.
+                const shownIndex = list.slice(0, i).filter((x) => x.published && x.quote.trim()).length;
+                return (
+                  <div key={t.id} className={`relative ${t.published ? "" : "opacity-60"}`}>
+                    {!t.published && (
+                      <span className="absolute right-3 top-3 z-10 inline-flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-white">
+                        <EyeOff className="h-3 w-3" /> Not on the site
+                      </span>
+                    )}
+                    <TestimonialCard t={t} index={t.published ? shownIndex : i} />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
 
       <details id="new-testimonial" open={list.length === 0} className="panel panel-pad scroll-mt-20">
         <summary className="flex cursor-pointer list-none items-center gap-2 font-bold">
