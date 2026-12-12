@@ -147,6 +147,7 @@
     --color-slate-500: oklch(55.4% .046 257.417);
     --color-slate-600: oklch(44.6% .043 257.281);
     --color-slate-700: oklch(37.2% .044 257.287);
+    --color-slate-800: oklch(27.9% .041 260.031);
     --color-slate-900: oklch(20.8% .042 265.755);
     --color-slate-950: oklch(12.9% .042 264.695);
     --color-neutral-600: oklch(43.9% 0 none);
@@ -1004,6 +1005,10 @@
 
   .right-2\.5 {
     right: calc(var(--spacing) * 2.5);
+  }
+
+  .right-3 {
+    right: calc(var(--spacing) * 3);
   }
 
   .right-24 {
@@ -3584,6 +3589,10 @@
     .bg-slate-500\/15 {
       background-color: color-mix(in oklab, var(--color-slate-500) 15%, transparent);
     }
+  }
+
+  .bg-slate-800 {
+    background-color: var(--color-slate-800);
   }
 
   .bg-slate-950\/80 {
