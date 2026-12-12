@@ -1,24 +1,30 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { and, eq, sql } from "drizzle-orm";
+import { notFound, redirect } from "next/navigation";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { ArrowLeft, Calculator, CheckCircle2, Clock, Flag, FlaskConical, Gauge, Layers3, Lock, MousePointerClick, ShieldCheck, Timer } from "lucide-react";
 import { db } from "@/lib/db";
 import { exams, questions } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
-import { getReadinessConfig } from "@/lib/access";
-import { READINESS_CAT_EXAM } from "@/lib/assessments";
+import { getAccess, getReadinessConfig } from "@/lib/access";
+import { CAT_EXAM_COUNT, catExamTitle, isCatExamNumber, isFreeCatExam } from "@/lib/cat-exams";
 import { StartCatForm } from "./start-form";
 
 export const metadata = { title: "Before you begin · Readiness exam" };
 
-export default async function CatStartPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function CatStartPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ n?: string }> }) {
   const { slug } = await params;
-  await requireUser();
-  if (slug !== "nclex-rn") notFound();
+  const n = Number((await searchParams).n);
+  const user = await requireUser();
+  if (!isCatExamNumber(n)) notFound();
+  if (!isFreeCatExam(n) && !(await getAccess(user)).hasFullAccess) redirect("/plans?locked=readiness");
   const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
   if (!exam) notFound();
   const readiness = await getReadinessConfig();
-  const [{ bankSize }] = await db.select({ bankSize: sql<number>`count(*)::int` }).from(questions).where(and(eq(questions.examId, exam.id), eq(questions.status, "published")));
+  // Each exam draws standalone items from its own slice of the bank (question id mod 6).
+  const [{ bankSize }] = await db
+    .select({ bankSize: sql<number>`count(*)::int` })
+    .from(questions)
+    .where(and(eq(questions.examId, exam.id), eq(questions.status, "published"), isNull(questions.caseStudyId), sql`${questions.id} % ${CAT_EXAM_COUNT} = ${n - 1}`));
   const hours = readiness.minutes / 60;
 
   const rules = [
@@ -36,14 +42,14 @@ export default async function CatStartPage({ params }: { params: Promise<{ slug:
     <div className="mx-auto max-w-4xl space-y-6">
       <Link href={`/exam/${slug}/assessments`} className="inline-flex items-center gap-1.5 text-xs font-medium muted hover:text-foreground">
         <ArrowLeft className="h-3.5 w-3.5" />
-        Readiness assessments
+        CAT Readiness Exams
       </Link>
 
       <header className="relative overflow-hidden rounded-3xl border border-[#1b5ea8]/30 bg-gradient-to-br from-[#0b2447] via-[#123a6b] to-[#1b5ea8] p-6 text-white sm:p-8">
         <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-[#7fb3ff]/15 blur-2xl" />
         <div className="relative space-y-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9cc4ff]">Before you begin</span>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{READINESS_CAT_EXAM.title}</h1>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{catExamTitle(n)}</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-white/75">
             This is a full simulation of the NCLEX-RN testing experience. Take a minute to read how it works, then settle in somewhere quiet. Plan for up to {hours} hours.
           </p>
@@ -73,7 +79,7 @@ export default async function CatStartPage({ params }: { params: Promise<{ slug:
         {bankSize < readiness.min ? (
           <p className="text-sm text-amber-700 dark:text-amber-300">This bank has {bankSize} questions; at least {readiness.min} are needed to run the exam.</p>
         ) : null}
-        <StartCatForm examSlug={slug} count={readiness.max} minutes={readiness.minutes} disabled={bankSize < readiness.min} />
+        <StartCatForm examSlug={slug} catExam={n} count={readiness.max} minutes={readiness.minutes} disabled={bankSize < readiness.min} />
         <p className="text-[11px] leading-snug faint">
           An educational simulation of computerized adaptive testing. It is not the official NCLEX and does not use NCSBN&apos;s scoring algorithm; any pass-likelihood shown is a practice estimate, not a prediction or guarantee.
         </p>

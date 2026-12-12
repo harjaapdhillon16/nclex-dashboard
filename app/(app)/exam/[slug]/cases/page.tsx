@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { ArrowLeft, CheckCircle2, FlaskConical, Play, RotateCcw, Sparkles } from "lucide-react";
+import { Bar } from "../_ui";
 import { db } from "@/lib/db";
-import { caseStudies, exams, results, tests } from "@/lib/db/schema";
+import { caseStudies, exams, results, taxonomy, testAnswers, tests } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
-import { NCJMM_LABELS, NCJMM_STEPS, type CaseSection, type PatientInfo } from "@/lib/questions/types";
+import { NCJMM_LABELS, NCJMM_STEPS, type PatientInfo } from "@/lib/questions/types";
 import { startCustomTestAction } from "../../../actions";
 
 export default async function ExamCaseStudiesPage({
@@ -39,6 +40,23 @@ export default async function ExamCaseStudiesPage({
   }
   const doneCount = [...latestByCase.values()].filter((a) => a.status === "completed").length;
 
+  // Questions answered in your latest attempt at each case.
+  const latestIds = [...latestByCase.values()].map((a) => a.id);
+  const answeredRows = latestIds.length
+    ? await db
+        .select({ testId: testAnswers.testId, n: sql<number>`count(*) filter (where ${testAnswers.submitted})::int` })
+        .from(testAnswers)
+        .where(inArray(testAnswers.testId, latestIds))
+        .groupBy(testAnswers.testId)
+    : [];
+  const answeredByTest = new Map(answeredRows.map((r) => [r.testId, r.n]));
+
+  // Subject of each case (subject, else category/section), and cases listed subject by subject.
+  const tax = await db.select({ id: taxonomy.id, name: taxonomy.name, order: taxonomy.displayOrder }).from(taxonomy).where(eq(taxonomy.examId, exam.id));
+  const taxById = new Map(tax.map((t) => [t.id, t]));
+  const subjectOf = (cs: (typeof cases)[number]) => taxById.get(cs.subjectId ?? -1) ?? taxById.get(cs.categoryId ?? -1) ?? null;
+  const ordered = [...cases].sort((a, b) => (subjectOf(a)?.order ?? 999) - (subjectOf(b)?.order ?? 999) || (subjectOf(a)?.name ?? "").localeCompare(subjectOf(b)?.name ?? "") || a.id - b.id);
+
   return (
     <div className="space-y-6">
       <div>
@@ -51,12 +69,12 @@ export default async function ExamCaseStudiesPage({
         </Link>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">NGN Clinical Judgment Case Studies</h1>
-            <p className="text-xs sm:text-sm muted">
-              Progressive-reveal 6-step clinical scenarios aligned with the NCSBN Clinical Judgment Measurement Model (NCJMM).
+            <h1 className="text-3xl font-bold tracking-tight">Case Studies</h1>
+            <p className="text-sm sm:text-base muted">
+              NGN unfolding case studies. Each one has 6 linked questions that follow the NCSBN Clinical Judgment Measurement Model.
             </p>
           </div>
-          <span className="chip bg-accent-subtle text-accent border-accent/25">
+          <span className="chip bg-accent-subtle text-accent border-accent/25 text-sm">
             {doneCount} of {cases.length} cases completed
           </span>
         </div>
@@ -90,79 +108,58 @@ export default async function ExamCaseStudiesPage({
           </Link>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {cases.map((cs) => {
-            const patient = (cs.patient ?? {}) as PatientInfo & { setting?: string; chiefComplaint?: string };
-            const sections = (cs.sections ?? []) as CaseSection[];
-            const tabs = [...new Set(sections.map((s) => s.tab))];
-
+        <div className="space-y-3">
+          {ordered.map((cs, i) => {
+            const patient = (cs.patient ?? {}) as PatientInfo & { setting?: string };
+            const subject = subjectOf(cs);
+            const att = latestByCase.get(cs.id);
+            const done = att?.status === "completed";
+            const answered = att ? Math.min(6, answeredByTest.get(att.id) ?? 0) : 0;
             return (
-              <div key={cs.id} className="panel panel-pad flex flex-col justify-between space-y-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="chip bg-accent-subtle text-accent border-accent/25 capitalize">
-                      {cs.difficulty} · 6 NGN Items
-                    </span>
+              <div key={cs.id} className="panel flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:gap-6">
+                <span className="w-8 shrink-0 text-2xl font-bold tabular-nums faint">{i + 1}</span>
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {subject && <span className="chip bg-accent-subtle text-accent border-accent/25 text-xs font-semibold">{subject.name}</span>}
+                    <span className="chip text-xs capitalize bg-muted/60">{cs.difficulty}</span>
                     {patient.setting && <span className="text-xs muted">{patient.setting}</span>}
                   </div>
-
-                  <div>
-                    <h2 className="text-lg font-bold">{cs.title}</h2>
-                    <p className="text-xs muted mt-1 leading-relaxed">{cs.summary}</p>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {tabs.map((tab) => (
-                      <span key={tab} className="chip text-[11px] bg-muted/60">
-                        {tab}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {(() => {
-                  const att = latestByCase.get(cs.id);
-                  if (!att) return null;
-                  const done = att.status === "completed";
-                  return (
-                    <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2 text-xs">
-                      <span className="inline-flex items-center gap-1.5 font-semibold">
-                        {done ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> : <RotateCcw className="h-3.5 w-3.5 text-amber-500" />}
+                  <h2 className="text-lg font-bold leading-snug">Case Study: {cs.title}</h2>
+                  <Bar height="h-2" value={(answered / 6) * 100} className={done ? "bg-emerald-500" : "bg-accent"} />
+                  <div className="flex flex-wrap items-center gap-x-3 text-sm muted tabular-nums">
+                    <span>
+                      <span className="font-bold text-foreground">{answered}</span> of 6 questions used
+                    </span>
+                    {att && (
+                      <span className="inline-flex items-center gap-1">
+                        {done ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <RotateCcw className="h-4 w-4 text-amber-500" />}
                         {done ? `Completed · ${Math.round(att.percent ?? 0)}%` : "In progress"}
                       </span>
-                      <Link href={done ? `/test/${att.id}/results` : `/test/${att.id}`} className="font-semibold text-accent hover:underline">
-                        {done ? "Review results" : "Resume"}
+                    )}
+                    {done && (
+                      <Link href={`/test/${att!.id}/results`} className="font-semibold text-accent hover:underline">
+                        Review
                       </Link>
-                    </div>
-                  );
-                })()}
-
-                <div className="flex items-center gap-2 pt-3 border-t border-border">
-                  <form action={startCustomTestAction} className="flex-1">
+                    )}
+                  </div>
+                </div>
+                {att && !done ? (
+                  <Link href={`/test/${att.id}`} className="btn btn-primary shrink-0 rounded-full px-8 py-3 text-base">
+                    <Play className="h-4 w-4" /> Resume
+                  </Link>
+                ) : (
+                  <form action={startCustomTestAction} className="shrink-0">
                     <input type="hidden" name="examSlug" value={exam.slug} />
                     <input type="hidden" name="kind" value="case_study" />
                     <input type="hidden" name="mode" value="tutor" />
                     <input type="hidden" name="caseStudyId" value={cs.id} />
                     <input type="hidden" name="count" value="6" />
                     <input type="hidden" name="name" value={`Case Study: ${cs.title}`} />
-                    <button type="submit" className="btn btn-primary btn-sm w-full">
-                      <Play className="h-3.5 w-3.5" />
-                      Launch in Tutor Mode
+                    <button type="submit" className="btn btn-primary w-full rounded-full px-8 py-3 text-base sm:w-auto">
+                      <Play className="h-4 w-4" /> {done ? "Retake" : "Start"}
                     </button>
                   </form>
-
-                  <form action={startCustomTestAction}>
-                    <input type="hidden" name="examSlug" value={exam.slug} />
-                    <input type="hidden" name="kind" value="case_study" />
-                    <input type="hidden" name="mode" value="exam" />
-                    <input type="hidden" name="caseStudyId" value={cs.id} />
-                    <input type="hidden" name="count" value="6" />
-                    <input type="hidden" name="name" value={`Case Study (Exam): ${cs.title}`} />
-                    <button type="submit" className="btn btn-secondary btn-sm">
-                      Exam Mode
-                    </button>
-                  </form>
-                </div>
+                )}
               </div>
             );
           })}

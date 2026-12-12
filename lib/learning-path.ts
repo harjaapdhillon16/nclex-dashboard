@@ -1,3 +1,4 @@
+import type { VideoMeta } from "@/lib/db/schema";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { flashcards, questions, studyMaterials, taxonomy, tests } from "@/lib/db/schema";
@@ -57,6 +58,8 @@ export type Lesson = {
   summary: string | null;
   body: string | null;
   durationMinutes: number | null;
+  url: string | null;
+  meta: VideoMeta | null;
   topicId: number | null;
   topicName: string | null;
   topicQuestionCount: number;
@@ -223,6 +226,8 @@ export async function getLearningPath(
       summary: m.summary,
       body: m.body,
       durationMinutes: m.durationMinutes,
+      url: m.url,
+      meta: m.meta ?? null,
       topicId: m.topicId,
       topicName: m.topicId ? (topicName.get(m.topicId) ?? null) : null,
       topicQuestionCount: m.topicId ? (qByTopic.get(m.topicId) ?? 0) : 0,

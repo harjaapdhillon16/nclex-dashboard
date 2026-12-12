@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { formatMoney } from "@/lib/billing";
+import { can, requirePermission } from "@/lib/permissions";
+import { ROLE_LABELS } from "@/lib/permission-defs";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import {
   ArrowRight,
@@ -29,7 +32,6 @@ import {
   tests,
   users,
 } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
 import { nowMs } from "@/lib/time";
 import { resolveQuestionReportAction } from "./actions";
 
@@ -58,8 +60,37 @@ const QUICK_ACTIONS = [
   { href: "/admin/import-export", label: "Import & export", detail: "CSV, JSON and XLSX", icon: FileSpreadsheet },
 ];
 
-export default async function AdminHomePage() {
-  const staff = await requireUser(["admin", "reviewer", "instructor"]);
+export default async function AdminHomePage({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
+  const sp = await searchParams;
+  const staff = await requirePermission("dashboard", "view");
+  const canFinance = await can(staff, "finance", "view");
+  const rev = canFinance
+    ? (
+        await db.execute<{ currency: string; month: number; paid30: number; failed30: number }>(sql`
+          select currency,
+            coalesce(sum(total_cents - refunded_cents) filter (where paid_at >= date_trunc('month', now())), 0)::int as month,
+            count(*) filter (where paid_at > now() - interval '30 days')::int as paid30,
+            count(*) filter (where status = 'failed' and created_at > now() - interval '30 days')::int as failed30
+          from payments group by currency order by month desc limit 1`)
+      ).rows[0]
+    : undefined;
+  const totalsRes = await db.execute<{
+    students: number; active30: number; exams: number; subjects: number; topics: number; questions: number; cases: number;
+    flashcards: number; videos: number; subs: number; trash: number;
+  }>(sql`
+    select
+      (select count(*)::int from users where role = 'student') as students,
+      (select count(distinct user_id)::int from test_answers where answered_at > now() - interval '30 days') as active30,
+      (select count(*)::int from exams where status <> 'trashed') as exams,
+      (select count(*)::int from taxonomy where kind in ('category','section','subject','system')) as subjects,
+      (select count(*)::int from taxonomy where kind in ('topic','subtopic')) as topics,
+      (select count(*)::int from questions where status <> 'trashed') as questions,
+      (select count(*)::int from case_studies where status <> 'trashed') as cases,
+      (select count(*)::int from flashcards where status <> 'trashed') as flashcards,
+      (select count(*)::int from study_materials where kind = 'video' and status <> 'trashed') as videos,
+      (select count(*)::int from subscriptions where status = 'active') as subs,
+      (select count(*)::int from trash_items) as trash`);
+  const T = totalsRes.rows[0]!;
 
   const [allExams, categories, qStatus, lessonRows, cardRows, imageRows, caseRows, openReports, userRows, recentAudit, testRows, resultRows, subjectRows] = await Promise.all([
     db.select().from(exams).orderBy(asc(exams.displayOrder)),
@@ -157,12 +188,46 @@ export default async function AdminHomePage() {
         </div>
       </header>
 
-      {staff.role !== "admin" && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
-          You are signed in as <strong>{staff.role}</strong>. You can create and edit drafts and content; only an admin can
-          delete permanently, change people&apos;s roles or publish directly.
+      {sp.denied && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
+          Your role does not allow that ({sp.denied.replace(".", ": ")}). Ask a Super Admin to change your permissions.
         </div>
       )}
+      {staff.role !== "admin" && (
+        <div className="rounded-xl border border-border bg-surface-muted px-4 py-3 text-xs">
+          You are signed in as <strong>{ROLE_LABELS[staff.role]}</strong>. The menu shows only the areas your role can use.
+        </div>
+      )}
+
+      {/* Platform totals */}
+      <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+        {([
+          ["Students", T.students, "/admin/people"],
+          ["Active (30 days)", T.active30, "/admin/people"],
+          ["Exams", T.exams, "/admin/courses"],
+          ["Subjects", T.subjects, "/admin/taxonomy?kind=subject"],
+          ["Topics", T.topics, "/admin/taxonomy?kind=topic"],
+          ["Questions", T.questions, "/admin/questions?status=all"],
+          ["Case studies", T.cases, "/admin/cases"],
+          ["Flashcards", T.flashcards, "/admin/content#flashcards"],
+          ["Videos", T.videos, "/admin/content#materials"],
+          ["Active subscriptions", T.subs, "/admin/people"],
+          ["In recycle bin", T.trash, "/admin/trash"],
+        ] as const).map(([label, value, href]) => (
+          <Link key={label} href={href} className="rounded-xl border border-border bg-surface px-3.5 py-3 transition hover:border-accent/50">
+            <div className="text-xl font-extrabold tabular-nums">{Number(value).toLocaleString()}</div>
+            <div className="text-[11px] font-semibold muted">{label}</div>
+          </Link>
+        ))}
+        {canFinance && (
+          <Link href="/admin/finance" className="rounded-xl border border-border px-3.5 py-3 hover:border-accent/40">
+            <div className="text-xl font-extrabold tabular-nums">{rev ? formatMoney(rev.month, rev.currency) : "—"}</div>
+            <div className="text-[11px] font-semibold muted">
+              Revenue this month{rev ? ` · ${rev.paid30} paid, ${rev.failed30} failed (30d)` : ""}
+            </div>
+          </Link>
+        )}
+      </section>
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {kpis.map((k) => (

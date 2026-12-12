@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { resultsHidden, type TestConfig } from "@/lib/tests";
 import { notFound } from "next/navigation";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { ArrowRight, Clock, Play, Sparkles } from "lucide-react";
@@ -31,6 +32,7 @@ export default async function ExamTestsPage({ params }: { params: Promise<{ slug
       mode: tests.mode,
       status: tests.status,
       startedAt: tests.startedAt,
+      config: tests.config,
       n: sql<number>`coalesce(array_length(${tests.questionIds}, 1), 0)::int`,
     })
     .from(tests)
@@ -149,7 +151,7 @@ export default async function ExamTestsPage({ params }: { params: Promise<{ slug
                 </thead>
                 <tbody>
                   {testRows.map((t) => {
-                    const res = resByTest.get(t.id);
+                    const res = resultsHidden(t.config as TestConfig) ? undefined : resByTest.get(t.id);
                     const done = t.status === "completed";
                     const tone = accTone(res ? res.percent / 100 : null);
                     return (

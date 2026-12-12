@@ -1,15 +1,15 @@
 import Link from "next/link";
+import { requirePermission } from "@/lib/permissions";
 import { asc, desc, eq } from "drizzle-orm";
 import { Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
 import { aiJobs, exams, questions } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
 import { aiEnabled } from "@/lib/ai";
 import { DIFFICULTIES, DIFFICULTY_LABELS, QUESTION_TYPE_LABELS, QUESTION_TYPES } from "@/lib/questions/types";
 import { runAiGeneratorAction } from "../actions";
 
 export default async function GenerateDraftsPage() {
-  await requireUser(["admin", "reviewer"]);
+  await requirePermission("ai", "view");
   const [allExams, jobs, drafts] = await Promise.all([
     db.select().from(exams).orderBy(asc(exams.displayOrder)),
     db.select().from(aiJobs).orderBy(desc(aiJobs.createdAt)).limit(8),
@@ -85,7 +85,7 @@ export default async function GenerateDraftsPage() {
           <div>
             <label className="label text-xs">Format</label>
             <select name="type" defaultValue="mcq" className="field text-xs">
-              {QUESTION_TYPES.map((qt) => (
+              {QUESTION_TYPES.filter((qt) => qt !== "hotspot").map((qt) => (
                 <option key={qt} value={qt}>
                   {QUESTION_TYPE_LABELS[qt]}
                 </option>

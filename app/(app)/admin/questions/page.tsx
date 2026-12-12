@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { can, requirePermission } from "@/lib/permissions";
+import { ne, and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { Check, Copy, Pencil, PlusCircle, Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
 import { exams, questionReviews, questions, QUESTION_STATUSES, type QuestionStatus } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
 import { DIFFICULTIES, QUESTION_TYPE_LABELS, type QuestionType } from "@/lib/questions/types";
 import {
   createQuestionAction,
@@ -63,6 +63,7 @@ const MOVES: Record<QuestionStatus, { to: QuestionStatus; label: string; primary
   revision_requested: [{ to: "initial_review", label: "Resubmit", primary: true }],
   rejected: [{ to: "draft", label: "Move to draft" }],
   archived: [{ to: "published", label: "Restore" }],
+  trashed: [],
 };
 
 const PAGE_SIZE = 40;
@@ -105,10 +106,11 @@ function Preview({ type, content, answer }: { type: string; content: unknown; an
 export default async function ReviewQueuePage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; exam?: string; q?: string; source?: string; saved?: string; error?: string }>;
+  searchParams: Promise<{ status?: string; exam?: string; q?: string; source?: string; saved?: string; error?: string; translated?: string; translateFailed?: string; translate?: string }>;
 }) {
   const sp = await searchParams;
-  const staff = await requireUser(["admin", "reviewer", "instructor"]);
+  const staff = await requirePermission("questions", "view");
+  const canDeleteQ = await can(staff, "questions", "delete");
 
   const allExams = await db.select().from(exams).orderBy(asc(exams.displayOrder));
   const examById = new Map(allExams.map((e) => [e.id, e]));
@@ -120,6 +122,7 @@ export default async function ReviewQueuePage({
   if (selectedExam) base.push(eq(questions.examId, selectedExam.id));
   if (sp.source) base.push(eq(questions.source, sp.source));
   if (search) base.push(or(ilike(questions.stem, `%${search}%`), ilike(questions.code, `%${search}%`))!);
+  base.push(ne(questions.status, "trashed")); // deleted questions live in the recycle bin
 
   const conds = [...base];
   if (status === "queue") conds.push(inArray(questions.status, QUEUE));
@@ -178,6 +181,14 @@ export default async function ReviewQueuePage({
       {sp.saved && (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
           Question saved. Published items are already visible in the learner app.
+          {sp.translated && <> Translated into {sp.translated}.</>}
+        </div>
+      )}
+      {(sp.translateFailed || sp.translate === "noai") && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+          {sp.translate === "noai"
+            ? "The question was saved, but translations were skipped: AI is not configured (set ANTHROPIC_API_KEY on the server)."
+            : `These translations failed and can be retried from the question's edit page: ${sp.translateFailed}.`}
         </div>
       )}
       {sp.error && (
@@ -345,7 +356,7 @@ export default async function ReviewQueuePage({
                       Duplicate
                     </button>
                   </form>
-                  {staff.role === "admin" && (
+                  {canDeleteQ && (
                     <form action={deleteQuestionAction}>
                       <input type="hidden" name="questionId" value={q.id} />
                       <button type="submit" className="btn btn-secondary btn-sm text-rose-600" title="Delete permanently">

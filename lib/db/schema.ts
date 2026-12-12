@@ -2,7 +2,17 @@ import {
   pgTable, serial, text, integer, boolean, timestamp, jsonb, real, uuid, uniqueIndex, index, primaryKey, date,
 } from "drizzle-orm/pg-core";
 
-export const ROLES = ["student", "admin", "reviewer", "instructor"] as const;
+export const ROLES = [
+  "student",
+  "admin", // Super Admin
+  "content_manager",
+  "question_editor",
+  "translator",
+  "reviewer",
+  "finance_manager",
+  "support",
+  "instructor", // legacy: behaves like a question editor who can also write lessons
+] as const;
 export type Role = (typeof ROLES)[number];
 
 /* ---------------- users & auth ---------------- */
@@ -81,7 +91,7 @@ export const taxonomy = pgTable("taxonomy", {
 }, (t) => [index("taxonomy_exam_idx").on(t.examId, t.kind), index("taxonomy_parent_idx").on(t.parentId)]);
 
 /* ---------------- content ---------------- */
-export const QUESTION_STATUSES = ["draft", "initial_review", "clinical_review", "editorial_review", "approved", "published", "archived", "revision_requested", "rejected"] as const;
+export const QUESTION_STATUSES = ["draft", "initial_review", "clinical_review", "editorial_review", "approved", "published", "archived", "revision_requested", "rejected", "trashed"] as const;
 export type QuestionStatus = (typeof QUESTION_STATUSES)[number];
 
 export const caseStudies = pgTable("case_studies", {
@@ -156,7 +166,7 @@ export const questionVersions = pgTable("question_versions", {
   editedBy: uuid("edited_by"),
   note: text("note"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+}, (t) => [index("question_versions_q_v_idx").on(t.questionId, t.version)]);
 
 export const questionReviews = pgTable("question_reviews", {
   id: serial("id").primaryKey(),
@@ -171,6 +181,17 @@ export const questionReviews = pgTable("question_reviews", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
+export type VideoChapter = { at: number; title: string };
+export type VideoMeta = {
+  provider?: "youtube" | "vimeo" | "file";
+  thumbnail?: string;
+  chapters?: VideoChapter[];
+  transcript?: string;
+  captionsUrl?: string;
+  captionsLang?: string;
+  free?: boolean;
+};
+
 export const studyMaterials = pgTable("study_materials", {
   id: serial("id").primaryKey(),
   examId: integer("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
@@ -181,6 +202,8 @@ export const studyMaterials = pgTable("study_materials", {
   body: text("body"),
   url: text("url"),
   durationMinutes: integer("duration_minutes"),
+  /** Video studio data: thumbnail, chapters, transcript, captions, provider. */
+  meta: jsonb("meta").$type<VideoMeta>(),
   status: text("status").notNull().default("published"),
   createdBy: uuid("created_by"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -254,9 +277,13 @@ export const plans = pgTable("plans", {
   currency: text("currency").notNull().default("USD"),
   interval: text("interval").notNull().default("month"),
   examIds: integer("exam_ids").array(),
-  limits: jsonb("limits").$type<{ questionsPerDay?: number; mockExams?: boolean; caseStudies?: boolean; analytics?: boolean; ai?: boolean; downloads?: boolean; seats?: number }>(),
+  limits: jsonb("limits").$type<{ questionsPerDay?: number; mockExams?: boolean; mockTestsPerMonth?: number; readiness?: boolean; caseStudies?: boolean; flashcards?: boolean; videos?: boolean; analytics?: boolean; ai?: boolean; downloads?: boolean; seats?: number }>(),
   active: boolean("active").notNull().default(true),
   displayOrder: integer("display_order").notNull().default(0),
+  /** Sale price shown with the regular price struck through. Null = no sale. */
+  discountPriceCents: integer("discount_price_cents"),
+  /** How long access lasts after purchase. Null = derived from interval (month 30, year 365). */
+  validityDays: integer("validity_days"),
 });
 
 export const subscriptions = pgTable("subscriptions", {
@@ -267,10 +294,12 @@ export const subscriptions = pgTable("subscriptions", {
   source: text("source").notNull().default("manual"), // manual | payment | institution
   startedAt: timestamp("started_at").notNull().defaultNow(),
   endsAt: timestamp("ends_at"),
+  paymentId: integer("payment_id"),
+  note: text("note"),
 });
 
 /* ---------------- testing ---------------- */
-export const TEST_KINDS = ["custom", "tutorial", "topic", "system", "incorrect", "marked", "unanswered", "weak", "assessment", "mock", "adaptive", "diagnostic", "readiness", "case_study"] as const;
+export const TEST_KINDS = ["custom", "tutorial", "topic", "system", "incorrect", "marked", "unanswered", "weak", "assessment", "mock", "adaptive", "diagnostic", "readiness", "case_study", "paper"] as const;
 export type TestKind = (typeof TEST_KINDS)[number];
 
 export const tests = pgTable("tests", {
@@ -306,7 +335,9 @@ export const testAnswers = pgTable("test_answers", {
   marked: boolean("marked").notNull().default(false),
   feedback: jsonb("feedback"),
   answeredAt: timestamp("answered_at"),
-}, (t) => [uniqueIndex("answers_test_q_idx").on(t.testId, t.questionId), index("answers_user_q_idx").on(t.userId, t.questionId)]);
+  /** Question version shown in this attempt; later edits don't change past attempts. */
+  questionVersion: integer("question_version"),
+}, (t) => [uniqueIndex("answers_test_q_idx").on(t.testId, t.questionId), index("answers_user_q_idx").on(t.userId, t.questionId), index("answers_answered_at_idx").on(t.answeredAt)]);
 
 export const results = pgTable("results", {
   id: serial("id").primaryKey(),
@@ -325,6 +356,9 @@ export const results = pgTable("results", {
   breakdown: jsonb("breakdown").notNull(),
   estimate: jsonb("estimate"),
   recommendations: jsonb("recommendations"),
+  /** Exam papers only: score after negative marking, and pass/fail against the paper's pass mark. */
+  netPercent: real("net_percent"),
+  passed: boolean("passed"),
   completedAt: timestamp("completed_at").notNull().defaultNow(),
 }, (t) => [index("results_user_exam_idx").on(t.userId, t.examId)]);
 
@@ -400,3 +434,141 @@ export const settings = pgTable("settings", {
   value: jsonb("value").notNull(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+/* ---------------- content workflow ---------------- */
+/** Recycle bin: deleted items keep their row (status "trashed") or, for hard-deleted kinds, a full snapshot. */
+export const trashItems = pgTable("trash_items", {
+  id: serial("id").primaryKey(),
+  entity: text("entity").notNull(), // question | case | material | flashcard | image | taxonomy | exam
+  entityId: text("entity_id").notNull(),
+  label: text("label").notNull(),
+  prevStatus: text("prev_status"),
+  snapshot: jsonb("snapshot"),
+  deletedBy: uuid("deleted_by"),
+  deletedAt: timestamp("deleted_at").notNull().defaultNow(),
+}, (t) => [index("trash_entity_idx").on(t.entity, t.entityId)]);
+
+/** Version history for content other than questions (questions use question_versions). */
+export const contentVersions = pgTable("content_versions", {
+  id: serial("id").primaryKey(),
+  entity: text("entity").notNull(),
+  entityId: text("entity_id").notNull(),
+  version: integer("version").notNull(),
+  snapshot: jsonb("snapshot").notNull(),
+  editedBy: uuid("edited_by"),
+  note: text("note"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("content_versions_entity_idx").on(t.entity, t.entityId)]);
+
+/* ---------------- payments ---------------- */
+export const coupons = pgTable("coupons", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull(),
+  description: text("description"),
+  kind: text("kind").notNull().default("percent"), // percent | fixed
+  /** Percent (1-100) or fixed amount in the smallest currency unit. */
+  value: integer("value").notNull(),
+  currency: text("currency"),
+  startsAt: timestamp("starts_at"),
+  endsAt: timestamp("ends_at"),
+  maxUses: integer("max_uses"),
+  perUserLimit: integer("per_user_limit").notNull().default(1),
+  usedCount: integer("used_count").notNull().default(0),
+  firstOrderOnly: boolean("first_order_only").notNull().default(false),
+  planIds: integer("plan_ids").array(),
+  examIds: integer("exam_ids").array(),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("coupons_code_idx").on(t.code)]);
+
+export const payments = pgTable("payments", {
+  id: serial("id").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  planId: integer("plan_id").references(() => plans.id),
+  couponId: integer("coupon_id").references(() => coupons.id),
+  provider: text("provider").notNull().default("razorpay"),
+  orderId: text("order_id"),
+  paymentId: text("payment_id"),
+  status: text("status").notNull().default("created"), // created | paid | failed | refunded | partially_refunded
+  currency: text("currency").notNull(),
+  amountCents: integer("amount_cents").notNull(), // list price before discount
+  discountCents: integer("discount_cents").notNull().default(0),
+  taxCents: integer("tax_cents").notNull().default(0), // GST portion of the total
+  totalCents: integer("total_cents").notNull(), // charged
+  refundedCents: integer("refunded_cents").notNull().default(0),
+  invoiceNo: text("invoice_no"),
+  billingName: text("billing_name"),
+  billingGstin: text("billing_gstin"),
+  billingState: text("billing_state"),
+  method: text("method"),
+  errorReason: text("error_reason"),
+  meta: jsonb("meta"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  paidAt: timestamp("paid_at"),
+}, (t) => [uniqueIndex("payments_order_idx").on(t.orderId), index("payments_user_idx").on(t.userId), index("payments_status_idx").on(t.status, t.createdAt)]);
+
+export const couponRedemptions = pgTable("coupon_redemptions", {
+  id: serial("id").primaryKey(),
+  couponId: integer("coupon_id").notNull().references(() => coupons.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  paymentId: integer("payment_id").references(() => payments.id),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("coupon_redemptions_idx").on(t.couponId, t.userId)]);
+
+/* ---------------- media library ---------------- */
+export const mediaAssets = pgTable("media_assets", {
+  id: serial("id").primaryKey(),
+  key: text("key").notNull(),
+  url: text("url").notNull(),
+  storage: text("storage").notNull(), // r2 | db
+  kind: text("kind").notNull(), // image | video | audio | pdf
+  filename: text("filename").notNull(),
+  mime: text("mime").notNull(),
+  size: integer("size").notNull(),
+  width: integer("width"),
+  height: integer("height"),
+  folder: text("folder").notNull().default("general"),
+  alt: text("alt"),
+  tags: text("tags").array().notNull().default([]),
+  status: text("status").notNull().default("active"), // active | trashed
+  uploadedBy: uuid("uploaded_by"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("media_assets_key_idx").on(t.key), index("media_assets_folder_idx").on(t.folder, t.createdAt)]);
+
+/** Fallback file storage (base64) used until an R2 bucket is bound as MEDIA. */
+export const mediaBlobs = pgTable("media_blobs", {
+  key: text("key").primaryKey(),
+  data: text("data").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+/* ---------------- exam builder ---------------- */
+export type PaperRule = { subjectId?: number; topicId?: number; categoryId?: number; difficulty?: string; type?: string; count: number };
+export const examPapers = pgTable("exam_papers", {
+  id: serial("id").primaryKey(),
+  examId: integer("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  instructions: text("instructions"),
+  selection: text("selection").notNull().default("fixed"), // fixed | rules
+  questionIds: integer("question_ids").array().notNull().default([]),
+  rules: jsonb("rules").$type<PaperRule[]>().notNull().default([]),
+  mode: text("mode").notNull().default("exam"), // exam | timed | tutor
+  timeLimitMin: integer("time_limit_min"),
+  shuffleQuestions: boolean("shuffle_questions").notNull().default(true),
+  shuffleOptions: boolean("shuffle_options").notNull().default(true),
+  /** Fraction of an item's marks taken off for a wrong answer (0 = none, 0.25 = a quarter). Unanswered items lose nothing. */
+  negativeMark: real("negative_mark").notNull().default(0),
+  passPercent: real("pass_percent"),
+  maxAttempts: integer("max_attempts"),
+  opensAt: timestamp("opens_at"),
+  closesAt: timestamp("closes_at"),
+  showResults: text("show_results").notNull().default("immediately"), // immediately | after_close | never
+  showRationale: boolean("show_rationale").notNull().default(true),
+  access: text("access").notNull().default("all"), // all | paid
+  status: text("status").notNull().default("draft"), // draft | published | archived | trashed
+  displayOrder: integer("display_order").notNull().default(0),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [index("exam_papers_exam_idx").on(t.examId, t.status)]);

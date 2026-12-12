@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
-import { ArrowLeft, Layers } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { db } from "@/lib/db";
 import { exams, flashcardProgress, flashcards } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { getLearningPath } from "@/lib/learning-path";
-import { gradeFlashcardAction } from "../../../actions";
-import { MarkdownText, renderInlineMarkdown } from "@/components/markdown-text";
+import { FlashcardDeck, type DeckCard } from "./deck";
+import { nowMs } from "@/lib/time";
 
 export default async function ExamFlashcardsPage({
   params,
@@ -40,100 +40,55 @@ export default async function ExamFlashcardsPage({
   const progRows = await db.select().from(flashcardProgress).where(eq(flashcardProgress.userId, user.id));
   const progByCard = new Map(progRows.map((p) => [p.flashcardId, p]));
 
-  const boxCounts = [0, 1, 2, 3, 4].map((b) => cards.filter((c) => (progByCard.get(c.id)?.box ?? 0) === b).length);
+  // Unit (subject) of each card, for the card label and the deck chips.
+  const unitOfTopic = new Map<number, string>();
+  for (const u of path.units) for (const t of u.topicIds) unitOfTopic.set(t, u.name);
+  const now = nowMs();
+  const deck: DeckCard[] = cards.map((c) => {
+    const p = progByCard.get(c.id);
+    return { id: c.id, front: c.front, back: c.back, box: p?.box ?? 0, due: !p || !p.dueAt || p.dueAt.getTime() <= now, unit: c.topicId != null ? unitOfTopic.get(c.topicId) ?? null : null };
+  });
+  const unitsWithCards = path.units.filter((u) => u.cardTotal > 0);
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="no-print">
         <Link
           href={unit ? `/exam/${exam.slug}/learn/${unit.id}` : `/exam/${exam.slug}`}
-          className="inline-flex items-center gap-1.5 text-xs font-medium muted hover:text-foreground mb-1.5"
+          className="mb-2 inline-flex items-center gap-1.5 text-sm font-medium muted hover:text-foreground"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
+          <ArrowLeft className="h-4 w-4" />
           {unit ? `Back to ${unit.name}` : `Back to ${exam.shortName} Home`}
         </Link>
-        <h1 className="text-2xl font-bold tracking-tight">
-          {unit ? `${unit.name} — Flashcards` : `${exam.shortName} Flashcards`}
-        </h1>
-        <p className="text-xs sm:text-sm muted max-w-2xl">
-          Read the front, try to answer in your head, then flip the card. Tap <strong>Again</strong> if you missed it (it comes back in
-          minutes), <strong>Good</strong> if you got it (it comes back in a day or more), <strong>Easy</strong> to push it further out.
-          {unit && (
-            <>
-              {" "}
-              <Link href={`/exam/${exam.slug}/flashcards`} className="text-accent underline">
-                Show all {exam.shortName} cards
-              </Link>
-            </>
-          )}
-        </p>
+        <h1 className="text-3xl font-bold tracking-tight">{unit ? `${unit.name} flashcards` : `${exam.shortName} Flashcards`}</h1>
+        <p className="mt-1 max-w-2xl text-base muted">Think of the answer, flip the card, then say how well you knew it. Cards you miss come back sooner.</p>
       </div>
 
-      {cards.length === 0 && (
-        <div className="panel panel-pad text-sm muted">
-          There are no flashcards for {unit ? "this unit" : exam.shortName} yet.
-        </div>
+      {unitsWithCards.length > 1 && (
+        <nav aria-label="Decks" className="no-print flex gap-2 overflow-x-auto pb-1">
+          <Link
+            href={`/exam/${exam.slug}/flashcards`}
+            className={`shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition ${!unit ? "border-accent bg-accent-subtle text-accent" : "border-border bg-surface hover:bg-muted"}`}
+          >
+            All decks
+          </Link>
+          {unitsWithCards.map((u) => (
+            <Link
+              key={u.id}
+              href={`/exam/${exam.slug}/flashcards?unit=${u.id}`}
+              className={`shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition ${unit?.id === u.id ? "border-accent bg-accent-subtle text-accent" : "border-border bg-surface hover:bg-muted"}`}
+            >
+              {u.name} <span className="font-normal muted">{u.cardTotal}</span>
+            </Link>
+          ))}
+        </nav>
       )}
 
-      {/* Leitner Box Summary */}
-      <div className="grid grid-cols-5 gap-3">
-        {["New", "Learning", "Reviewing", "Almost there", "Mastered"].map((label, b) => (
-          <div key={label} className="panel p-3.5 text-center">
-            <div className="text-xl font-bold text-accent">{boxCounts[b]}</div>
-            <div className="text-[11px] muted mt-0.5">{label}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {cards.map((card) => {
-          const prog = progByCard.get(card.id);
-          const box = prog?.box ?? 0;
-          return (
-            <div key={card.id} className="panel panel-pad flex flex-col justify-between space-y-4">
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="chip bg-accent-subtle text-accent">
-                    <Layers className="h-3 w-3" />
-                    Box {box}
-                  </span>
-                  {prog?.dueAt && <span className="muted">Next review: {prog.dueAt.toLocaleDateString()}</span>}
-                </div>
-
-                <div className="font-bold text-sm leading-relaxed">{renderInlineMarkdown(card.front)}</div>
-
-                <details className="rounded-xl border border-border bg-muted/40 p-3 text-xs">
-                  <summary className="cursor-pointer font-semibold text-accent select-none">
-                    Flip Card &amp; View Answer
-                  </summary>
-                  <div className="mt-2 pt-2 border-t border-border">
-                    <MarkdownText text={card.back} />
-                  </div>
-                </details>
-              </div>
-
-              <div className="flex items-center gap-2 pt-2 border-t border-border">
-                {(
-                  [
-                    ["again", "Again", "btn-secondary text-rose-600"],
-                    ["good", "Good (+1)", "btn-secondary"],
-                    ["easy", "Easy (+2)", "btn-primary"],
-                  ] as const
-                ).map(([rating, label, cls]) => (
-                  <form key={rating} action={gradeFlashcardAction} className="flex-1">
-                    <input type="hidden" name="flashcardId" value={card.id} />
-                    <input type="hidden" name="rating" value={rating} />
-                    <input type="hidden" name="examSlug" value={exam.slug} />
-                    <button type="submit" className={`btn btn-sm w-full ${cls}`}>
-                      {label}
-                    </button>
-                  </form>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {cards.length === 0 ? (
+        <div className="panel panel-pad text-sm muted">There are no flashcards for {unit ? "this unit" : exam.shortName} yet.</div>
+      ) : (
+        <FlashcardDeck key={unit?.id ?? "all"} examSlug={exam.slug} examName={exam.shortName} cards={deck} />
+      )}
     </div>
   );
 }

@@ -66,7 +66,7 @@ export async function requireUser(roles?: Role[]): Promise<CurrentUser> {
   return user;
 }
 
-export const isStaff = (role: Role) => role === "admin" || role === "reviewer" || role === "instructor";
+export const isStaff = (role: Role) => role !== "student";
 
 /* ---- one-time tokens (email verification / password reset) ---- */
 export function newToken() {

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Play } from "lucide-react";
 import { startCustomTestAction } from "../../../../actions";
 
-export function StartCatForm({ examSlug, count, minutes, disabled }: { examSlug: string; count: number; minutes: number; disabled?: boolean }) {
+export function StartCatForm({ examSlug, catExam, count, minutes, disabled }: { examSlug: string; catExam: number; count: number; minutes: number; disabled?: boolean }) {
   const [ready, setReady] = useState(false);
   return (
     <form action={startCustomTestAction} className="space-y-4">
@@ -12,6 +12,7 @@ export function StartCatForm({ examSlug, count, minutes, disabled }: { examSlug:
       <input type="hidden" name="kind" value="readiness" />
       <input type="hidden" name="mode" value="exam" />
       <input type="hidden" name="adaptive" value="true" />
+      <input type="hidden" name="catExam" value={String(catExam)} />
       <input type="hidden" name="count" value={String(count)} />
       <input type="hidden" name="timeLimitMin" value={String(minutes)} />
       <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-muted/40 p-3.5 text-sm leading-relaxed">

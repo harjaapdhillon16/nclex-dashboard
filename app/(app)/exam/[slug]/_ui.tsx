@@ -72,8 +72,8 @@ export function SectionHeading({ title, caption, right }: { title: string; capti
   return (
     <div className="flex items-end justify-between gap-3">
       <div>
-        <h2 className="text-base font-bold">{title}</h2>
-        {caption && <p className="text-xs muted">{caption}</p>}
+        <h2 className="text-lg font-bold">{title}</h2>
+        {caption && <p className="text-[13px] muted">{caption}</p>}
       </div>
       {right}
     </div>

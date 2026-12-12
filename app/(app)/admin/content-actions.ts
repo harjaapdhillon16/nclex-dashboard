@@ -1,11 +1,8 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   caseStudies,
@@ -22,12 +19,18 @@ import {
   type QuestionStatus,
   type Role,
 } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
+import { requirePermission, can } from "@/lib/permissions";
+import { moveToTrash, snapshotVersion } from "@/lib/trash";
+import { storeFile } from "@/lib/storage";
+import { getCurrentUser } from "@/lib/auth";
+import { getBillingConfig } from "@/lib/billing";
 import { audit } from "@/lib/security";
 import { contentHash, importCaseStudy, importQuestions, TaxonomyResolver, validateQuestion } from "@/lib/seed/importer";
 import type { Difficulty, QuestionType, SeedCaseStudy, SeedQuestion } from "@/lib/questions/types";
-import { FIGURE_BY_KEY } from "@/lib/medical-figures/registry";
+import { FIGURE_BY_KEY, FIGURES } from "@/lib/medical-figures/registry";
 import { extendTrial, getAccessConfig } from "@/lib/access";
+import { aiEnabled, generateCheatSheet, generateStudyNote } from "@/lib/ai";
+import { languagesFromForm, translateQuestion } from "@/lib/translate";
 
 function refreshAdmin() {
   revalidatePath("/", "layout");
@@ -61,20 +64,21 @@ const ALLOWED_UPLOADS: Record<string, string> = {
   "application/pdf": "pdf",
 };
 
-/** Stores a small admin upload under public/uploads and returns its public URL. */
+/** Stores an admin upload in the media library (R2, or the database until R2 is on) and returns its URL. */
 async function saveUpload(file: FormDataEntryValue | null, folder: "questions" | "media" | "materials"): Promise<string | null> {
   if (!file || typeof file === "string") return null;
   const upload = file as File;
   if (typeof upload.arrayBuffer !== "function" || upload.size === 0) return null;
-  if (upload.size > 6 * 1024 * 1024) return null;
   const ext = ALLOWED_UPLOADS[upload.type];
   if (!ext) return null;
   if (folder === "materials" ? ext !== "pdf" : ext === "pdf") return null;
-  const dir = path.join(process.cwd(), "public", "uploads", folder);
-  await mkdir(dir, { recursive: true });
-  const name = `${randomUUID()}.${ext}`;
-  await writeFile(path.join(dir, name), Buffer.from(await upload.arrayBuffer()));
-  return `/uploads/${folder}/${name}`;
+  const user = await getCurrentUser();
+  try {
+    const asset = await storeFile(upload, { folder, userId: user?.id ?? null });
+    return asset.url;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -83,7 +87,7 @@ async function saveUpload(file: FormDataEntryValue | null, folder: "questions" |
  * whole schema is reachable without shipping a bespoke form per item type.
  */
 export async function saveQuestionAction(formData: FormData) {
-  const user = await requireUser(["admin", "reviewer", "instructor"]);
+  const user = await requirePermission("questions", "edit");
   const id = Number(formData.get("id")) || 0;
   const examSlug = String(formData.get("examSlug") ?? "nclex-rn");
   const [exam] = await db.select().from(exams).where(eq(exams.slug, examSlug)).limit(1);
@@ -92,7 +96,7 @@ export async function saveQuestionAction(formData: FormData) {
   const type = String(formData.get("type") ?? "mcq") as QuestionType;
   const difficulty = (String(formData.get("difficulty") ?? "moderate") as Difficulty) || "moderate";
   const requestedStatus = String(formData.get("status") ?? "draft") as QuestionStatus;
-  const status = user.role === "admin" ? requestedStatus : requestedStatus === "published" ? "draft" : requestedStatus;
+  const status = (await can(user, "questions", "publish")) ? requestedStatus : requestedStatus === "published" ? "draft" : requestedStatus;
   const stem = String(formData.get("stem") ?? "").trim();
   const rationale = String(formData.get("rationale") ?? "").trim();
   const topic = String(formData.get("topic") ?? "").trim() || "Clinical Judgment";
@@ -143,6 +147,10 @@ export async function saveQuestionAction(formData: FormData) {
       const correct = formData.getAll("correctMulti").map((v) => String(v).trim()).filter(Boolean);
       answer = { correct: correct.length ? correct : ["a"] };
     }
+  } else if (type === "true_false") {
+    const correct = formData.get("tfCorrect") === "false" ? "false" : "true";
+    content = { options: [{ id: "true", text: "True" }, { id: "false", text: "False" }] };
+    answer = { correct };
   } else if (type === "numeric") {
     const value = Number(formData.get("numericValue") ?? 0);
     const tolerance = Math.abs(Number(formData.get("numericTolerance") ?? 0.5) || 0.5);
@@ -208,6 +216,7 @@ export async function saveQuestionAction(formData: FormData) {
   const resolver = new TaxonomyResolver(exam);
   const tax = await resolver.resolve({ category, subject, system, topic, subtopic });
 
+  let savedId = id;
   if (id) {
     const [existing] = await db.select().from(questions).where(eq(questions.id, id)).limit(1);
     if (!existing) redirect("/admin/questions?error=missing");
@@ -227,7 +236,7 @@ export async function saveQuestionAction(formData: FormData) {
         answer,
         rationale,
         optionExplanations: optionExplanations ?? null,
-        extras,
+        extras: { ...extras, translations: ((existing.extras ?? {}) as Record<string, unknown>).translations },
         clinicalConcept: clinicalConcept ?? null,
         clinicalSetting: clinicalSetting ?? null,
         tags,
@@ -253,15 +262,67 @@ export async function saveQuestionAction(formData: FormData) {
   } else {
     const out = await importQuestions(exam, [seed], { status, source: "manual", createdBy: user.id });
     if (!out.created) redirect("/admin/questions/new?error=duplicate");
+    savedId = out.ids[0] ?? 0;
     await audit(user.id, "question.create", "question", exam.slug, { topic, type, status });
   }
 
+  // Optional: translate into the languages ticked in the editor.
+  const languages = languagesFromForm(formData);
+  let translateNote = "";
+  if (languages.length && savedId) {
+    if (!aiEnabled()) translateNote = "&translate=noai";
+    else {
+      const [row] = await db.select().from(questions).where(eq(questions.id, savedId)).limit(1);
+      if (row) {
+        const res = await translateQuestion(row, languages, exam.name);
+        await audit(user.id, "question.translate", "question", savedId, { languages: res.done, failed: res.failed });
+        translateNote = `&translated=${encodeURIComponent(res.done.join(", "))}${res.failed.length ? `&translateFailed=${encodeURIComponent(res.failed.join(", "))}` : ""}`;
+      }
+    }
+  }
+
   refreshAdmin();
-  redirect("/admin/questions?saved=1");
+  redirect(`/admin/questions?saved=1${translateNote}`);
+}
+
+/** Generates translations for an existing question from its edit page. */
+export async function translateQuestionAction(formData: FormData) {
+  const user = await requirePermission("translations", "add");
+  const id = Number(formData.get("questionId")) || 0;
+  const languages = languagesFromForm(formData);
+  if (!id) redirect("/admin/questions");
+  if (!languages.length) redirect(`/admin/questions/${id}?translateError=nolang#translations`);
+  if (!aiEnabled()) redirect(`/admin/questions/${id}?translateError=noai#translations`);
+  const [row] = await db.select().from(questions).where(eq(questions.id, id)).limit(1);
+  if (!row) redirect("/admin/questions?error=missing");
+  const [exam] = await db.select().from(exams).where(eq(exams.id, row.examId)).limit(1);
+  const res = await translateQuestion(row, languages, exam?.name ?? "exam");
+  await audit(user.id, "question.translate", "question", id, { languages: res.done, failed: res.failed });
+  revalidatePath(`/admin/questions/${id}`);
+  const q = new URLSearchParams();
+  if (res.done.length) q.set("translated", res.done.join(", "));
+  if (res.failed.length) q.set("translateFailed", res.failed.join(", "));
+  redirect(`/admin/questions/${id}?${q.toString()}#translations`);
+}
+
+export async function deleteTranslationAction(formData: FormData) {
+  const user = await requirePermission("translations", "delete");
+  const id = Number(formData.get("questionId")) || 0;
+  const code = String(formData.get("code") ?? "");
+  const [row] = await db.select({ extras: questions.extras }).from(questions).where(eq(questions.id, id)).limit(1);
+  if (row) {
+    const extras = { ...((row.extras ?? {}) as Record<string, unknown>) };
+    const translations = { ...((extras.translations as Record<string, unknown>) ?? {}) };
+    delete translations[code];
+    await db.update(questions).set({ extras: { ...extras, translations } }).where(eq(questions.id, id));
+    await audit(user.id, "question.translation.delete", "question", id, { code });
+  }
+  revalidatePath(`/admin/questions/${id}`);
+  redirect(`/admin/questions/${id}#translations`);
 }
 
 export async function saveMaterialAction(formData: FormData) {
-  const user = await requireUser(["admin", "reviewer", "instructor"]);
+  const user = await requirePermission("lessons", "edit");
   const id = Number(formData.get("id")) || 0;
   const examId = Number(formData.get("examId"));
   if (!examId) redirect("/admin/content?error=exam");
@@ -284,6 +345,7 @@ export async function saveMaterialAction(formData: FormData) {
     status: String(formData.get("status") ?? "published"),
   };
   if (id) {
+    await snapshotVersion("material", Number(id), user.id);
     await db.update(studyMaterials).set(values).where(eq(studyMaterials.id, id));
     await audit(user.id, "material.update", "study_material", id, { title });
   } else {
@@ -294,19 +356,67 @@ export async function saveMaterialAction(formData: FormData) {
   redirect("/admin/content?saved=material#materials");
 }
 
+/** Writes a full cheat sheet (text + illustration) for a topic with AI and saves it for review. */
+export async function generateCheatSheetAction(formData: FormData) {
+  const user = await requirePermission("ai", "add");
+  const examId = Number(formData.get("examId"));
+  const topic = String(formData.get("topic") ?? "").trim().slice(0, 200);
+  const focus = String(formData.get("focus") ?? "").trim().slice(0, 1000);
+  const publish = formData.get("publish") === "on";
+  const [exam] = examId ? await db.select().from(exams).where(eq(exams.id, examId)).limit(1) : [];
+  if (!exam || !topic) redirect("/admin/content?genError=" + encodeURIComponent("Choose a course and type a topic."));
+
+  const kind = formData.get("genKind") === "notes" ? "notes" : "cheatsheet";
+  let sheet;
+  try {
+    sheet =
+      kind === "notes"
+        ? await generateStudyNote({ examName: exam.name, topic, focus: focus || undefined, figureKeys: FIGURES.map((f) => ({ key: f.key, title: f.title })) })
+        : await generateCheatSheet({ examName: exam.name, topic, focus: focus || undefined });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Generation failed.";
+    redirect(`/admin/content?exam=${exam.slug}&genError=${encodeURIComponent(msg.slice(0, 200))}`);
+  }
+
+  // Link to an existing taxonomy topic only when the name matches exactly; never create one.
+  const [topicRow] = await db
+    .select({ id: taxonomy.id })
+    .from(taxonomy)
+    .where(and(eq(taxonomy.examId, exam.id), eq(taxonomy.kind, "topic"), sql`lower(${taxonomy.name}) = ${topic.toLowerCase()}`))
+    .limit(1);
+
+  const [row] = await db
+    .insert(studyMaterials)
+    .values({
+      examId: exam.id,
+      topicId: topicRow?.id ?? null,
+      kind,
+      title: sheet.title,
+      summary: sheet.summary || null,
+      body: sheet.body,
+      durationMinutes: sheet.readMinutes,
+      status: publish ? "published" : "draft",
+      createdBy: user.id,
+    })
+    .returning({ id: studyMaterials.id });
+  await audit(user.id, "material.generate", "study_material", row.id, { title: sheet.title, topic, kind, engine: sheet.engine });
+  refreshAdmin();
+  redirect(`/admin/content?exam=${exam.slug}&generated=${row.id}#material-${row.id}`);
+}
+
 export async function deleteMaterialAction(formData: FormData) {
-  const user = await requireUser(["admin"]);
+  const user = await requirePermission("lessons", "delete");
   const id = Number(formData.get("id"));
   if (id) {
-    await db.delete(studyMaterials).where(eq(studyMaterials.id, id));
-    await audit(user.id, "material.delete", "study_material", id);
+    await moveToTrash("material", id, user.id);
+    await audit(user.id, "material.trash", "study_material", id);
   }
   refreshAdmin();
   redirect("/admin/content#materials");
 }
 
 export async function saveFlashcardAction(formData: FormData) {
-  const user = await requireUser(["admin", "reviewer", "instructor"]);
+  const user = await requirePermission("flashcards", "edit");
   const id = Number(formData.get("id")) || 0;
   const examId = Number(formData.get("examId"));
   const front = String(formData.get("front") ?? "").trim();
@@ -324,6 +434,7 @@ export async function saveFlashcardAction(formData: FormData) {
     status: String(formData.get("status") ?? "published"),
   };
   if (id) {
+    await snapshotVersion("flashcard", Number(id), user.id);
     await db.update(flashcards).set(values).where(eq(flashcards.id, id));
     await audit(user.id, "flashcard.update", "flashcard", id);
   } else {
@@ -335,18 +446,18 @@ export async function saveFlashcardAction(formData: FormData) {
 }
 
 export async function deleteFlashcardAction(formData: FormData) {
-  const user = await requireUser(["admin"]);
+  const user = await requirePermission("flashcards", "delete");
   const id = Number(formData.get("id"));
   if (id) {
-    await db.delete(flashcards).where(eq(flashcards.id, id));
-    await audit(user.id, "flashcard.delete", "flashcard", id);
+    await moveToTrash("flashcard", id, user.id);
+    await audit(user.id, "flashcard.trash", "flashcard", id);
   }
   refreshAdmin();
   redirect("/admin/content#flashcards");
 }
 
 export async function saveMedicalImageAction(formData: FormData) {
-  const user = await requireUser(["admin", "reviewer", "instructor"]);
+  const user = await requirePermission("media", "edit");
   const id = Number(formData.get("id")) || 0;
   const examId = Number(formData.get("examId"));
   const [exam] = await db.select().from(exams).where(eq(exams.id, examId)).limit(1);
@@ -373,6 +484,7 @@ export async function saveMedicalImageAction(formData: FormData) {
   };
   try {
     if (id) {
+      await snapshotVersion("image", Number(id), user.id);
       await db.update(medicalImages).set(values).where(eq(medicalImages.id, id));
       await audit(user.id, "image.update", "medical_image", id, { title });
     } else {
@@ -387,23 +499,34 @@ export async function saveMedicalImageAction(formData: FormData) {
 }
 
 export async function deleteMedicalImageAction(formData: FormData) {
-  const user = await requireUser(["admin"]);
+  const user = await requirePermission("media", "delete");
   const id = Number(formData.get("id"));
   if (id) {
-    await db.delete(medicalImages).where(eq(medicalImages.id, id));
-    await audit(user.id, "image.delete", "medical_image", id);
+    // Warn before removing an image that live questions still show.
+    const [img] = await db.select().from(medicalImages).where(eq(medicalImages.id, id)).limit(1);
+    const url = img?.imageUrl ?? (img?.figureKey ? `/figures/${img.figureKey}.svg` : null);
+    if (url && formData.get("confirm") !== "yes") {
+      const [{ n }] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(questions)
+        .where(and(eq(questions.status, "published"), sql`(${questions.imageUrl} = ${url} or ${url} = any(${questions.imageUrls}))`));
+      if (n > 0) redirect(`/admin/media?inuse=${id}&count=${n}`);
+    }
+    await moveToTrash("image", id, user.id);
+    await audit(user.id, "image.trash", "medical_image", id);
   }
   refreshAdmin();
   redirect("/admin/media");
 }
 
 export async function saveExamAction(formData: FormData) {
-  const user = await requireUser(["admin"]);
+  const user = await requirePermission("exams", "edit");
   const id = Number(formData.get("id"));
   const name = String(formData.get("name") ?? "").trim();
   const shortName = String(formData.get("shortName") ?? "").trim();
   if (!id || !name || !shortName) redirect("/admin/courses?error=required");
   const status = String(formData.get("status") ?? "published");
+  await snapshotVersion("exam", Number(id), user.id);
   await db
     .update(exams)
     .set({
@@ -422,29 +545,29 @@ export async function saveExamAction(formData: FormData) {
 }
 
 export async function deleteExamAction(formData: FormData) {
-  const user = await requireUser(["admin"]);
+  const user = await requirePermission("exams", "delete");
   const id = Number(formData.get("id"));
   const confirmation = String(formData.get("confirm") ?? "").trim();
   if (!id || confirmation !== "DELETE") redirect("/admin/courses?error=confirm");
   const [exam] = await db.select().from(exams).where(eq(exams.id, id)).limit(1);
   if (!exam) redirect("/admin/courses");
-  await db.delete(exams).where(eq(exams.id, id));
-  await audit(user.id, "course.delete", "exam", id, { slug: exam.slug });
+  await moveToTrash("exam", id, user.id);
+  await audit(user.id, "course.trash", "exam", id, { slug: exam.slug });
   refreshAdmin();
   redirect("/admin/courses?deleted=1");
 }
 
 export async function saveTaxonomyAction(formData: FormData) {
-  const user = await requireUser(["admin", "reviewer"]);
+  const user = await requirePermission("taxonomy", "edit");
   const mode = String(formData.get("mode") ?? "create");
   if (mode === "delete") {
-    if (user.role !== "admin") redirect("/admin/taxonomy?error=forbidden");
+    if (!(await can(user, "taxonomy", "delete"))) redirect("/admin/taxonomy?error=forbidden");
     const id = Number(formData.get("id"));
     if (id) {
       const children = await db.select({ id: taxonomy.id }).from(taxonomy).where(eq(taxonomy.parentId, id)).limit(1);
       if (children.length) redirect("/admin/taxonomy?error=children");
-      await db.delete(taxonomy).where(eq(taxonomy.id, id));
-      await audit(user.id, "taxonomy.delete", "taxonomy", id);
+      await moveToTrash("taxonomy", id, user.id);
+      await audit(user.id, "taxonomy.trash", "taxonomy", id);
     }
     refreshAdmin();
     redirect("/admin/taxonomy");
@@ -463,6 +586,7 @@ export async function saveTaxonomyAction(formData: FormData) {
   };
   const id = Number(formData.get("id")) || 0;
   if (id) {
+    await snapshotVersion("taxonomy", Number(id), user.id);
     await db.update(taxonomy).set(values).where(eq(taxonomy.id, id));
     await audit(user.id, "taxonomy.update", "taxonomy", id, { name });
   } else {
@@ -474,7 +598,7 @@ export async function saveTaxonomyAction(formData: FormData) {
 }
 
 export async function updateUserAccessAction(formData: FormData) {
-  const admin = await requireUser(["admin"]);
+  const admin = await requirePermission("people", "edit");
   const userId = String(formData.get("userId"));
   const role = String(formData.get("role") ?? "student") as Role;
   const status = String(formData.get("status") ?? "active");
@@ -490,7 +614,7 @@ export async function updateUserAccessAction(formData: FormData) {
 }
 
 export async function updateAccessSettingsAction(formData: FormData) {
-  const admin = await requireUser(["admin"]);
+  const admin = await requirePermission("settings", "edit");
   const current = await getAccessConfig();
   const trialDays = Math.max(1, Math.min(60, Number(formData.get("trialDays")) || current.trialDays));
   const freeQuestionsPerDay = Math.max(5, Math.min(500, Number(formData.get("freeQuestionsPerDay")) || current.freeQuestionsPerDay));
@@ -501,8 +625,8 @@ export async function updateAccessSettingsAction(formData: FormData) {
   const paymentsEnabled = formData.get("paymentsEnabled") === "on";
   await db
     .insert(settings)
-    .values({ key: "payments", value: { enabled: paymentsEnabled, provider: null }, updatedAt: new Date() })
-    .onConflictDoUpdate({ target: settings.key, set: { value: { enabled: paymentsEnabled, provider: null }, updatedAt: new Date() } });
+    .values({ key: "payments", value: { ...(await getBillingConfig()), enabled: paymentsEnabled, provider: "razorpay" }, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: settings.key, set: { value: { ...(await getBillingConfig()), enabled: paymentsEnabled, provider: "razorpay" }, updatedAt: new Date() } });
   const readinessMin = Math.max(85, Math.min(150, Number(formData.get("readinessMin")) || 85));
   const readinessMax = Math.max(readinessMin, Math.min(150, Number(formData.get("readinessMax")) || 150));
   const readinessMinutes = Math.max(60, Math.min(480, Number(formData.get("readinessMinutes")) || 300));
@@ -512,19 +636,32 @@ export async function updateAccessSettingsAction(formData: FormData) {
     .insert(settings)
     .values({ key: "readiness", value: { min: readinessMin, max: readinessMax, minutes: readinessMinutes }, updatedAt: new Date() })
     .onConflictDoUpdate({ target: settings.key, set: { value: { min: readinessMin, max: readinessMax, minutes: readinessMinutes }, updatedAt: new Date() } });
+  // Opening difficulty order for the readiness CAT (easy first, then harder).
+  const allowed = new Set(["easy", "moderate", "difficult", "advanced", "challenge"]);
+  const orderStages: { difficulty: string; count: number }[] = [];
+  for (let i = 0; i < 5; i++) {
+    const difficulty = String(formData.get(`orderDifficulty${i}`) ?? "");
+    const count = Math.max(0, Math.min(50, Math.trunc(Number(formData.get(`orderCount${i}`)) || 0)));
+    if (allowed.has(difficulty) && count > 0) orderStages.push({ difficulty, count });
+  }
+  const orderValue = { enabled: formData.get("orderEnabled") === "on", stages: orderStages };
+  await db
+    .insert(settings)
+    .values({ key: "readiness_order", value: orderValue, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: settings.key, set: { value: orderValue, updatedAt: new Date() } });
   if (readinessInstructions || mockInstructions) {
     await db
       .insert(settings)
       .values({ key: "instructions", value: { readiness: readinessInstructions, mock: mockInstructions }, updatedAt: new Date() })
       .onConflictDoUpdate({ target: settings.key, set: { value: { readiness: readinessInstructions, mock: mockInstructions }, updatedAt: new Date() } });
   }
-  await audit(admin.id, "settings.access", "settings", "access", { trialDays, freeQuestionsPerDay, paymentsEnabled, readinessMin, readinessMax, readinessMinutes });
+  await audit(admin.id, "settings.access", "settings", "access", { trialDays, freeQuestionsPerDay, paymentsEnabled, readinessMin, readinessMax, readinessMinutes, readinessOrder: orderValue });
   refreshAdmin();
   redirect("/admin/settings?saved=1");
 }
 
 export async function savePlanAction(formData: FormData) {
-  const admin = await requireUser(["admin"]);
+  const admin = await requirePermission("plans", "edit");
   const id = Number(formData.get("id"));
   const name = String(formData.get("name") ?? "").trim();
   const priceCents = Math.max(0, Math.round(Number(formData.get("priceDollars") ?? 0) * 100) || 0);
@@ -545,7 +682,7 @@ export async function savePlanAction(formData: FormData) {
 }
 
 export async function saveCaseStudyAction(formData: FormData) {
-  const user = await requireUser(["admin", "reviewer", "instructor"]);
+  const user = await requirePermission("cases", "edit");
   const id = Number(formData.get("id")) || 0;
   const examId = Number(formData.get("examId"));
   const [exam] = await db.select().from(exams).where(eq(exams.id, examId)).limit(1);
@@ -555,6 +692,7 @@ export async function saveCaseStudyAction(formData: FormData) {
     const title = String(formData.get("title") ?? "").trim();
     const summary = String(formData.get("summary") ?? "").trim();
     if (!title || !summary) redirect("/admin/cases?error=required");
+    await snapshotVersion("case", Number(id), user.id);
     await db
       .update(caseStudies)
       .set({ title, summary, difficulty: String(formData.get("difficulty") ?? "moderate"), status, updatedAt: new Date() })
@@ -579,11 +717,11 @@ export async function saveCaseStudyAction(formData: FormData) {
 }
 
 export async function deleteCaseStudyAction(formData: FormData) {
-  const user = await requireUser(["admin"]);
+  const user = await requirePermission("cases", "delete");
   const id = Number(formData.get("id"));
   if (id) {
-    await db.delete(caseStudies).where(eq(caseStudies.id, id));
-    await audit(user.id, "case.delete", "case_study", id);
+    await moveToTrash("case", id, user.id);
+    await audit(user.id, "case.trash", "case_study", id);
   }
   refreshAdmin();
   revalidatePath("/admin/cases");

@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { can, requirePermission } from "@/lib/permissions";
+import { ROLE_LABELS, STAFF_ROLES } from "@/lib/permission-defs";
 import { desc, sql } from "drizzle-orm";
 import { CalendarClock, Save, UserRound } from "lucide-react";
 import { db } from "@/lib/db";
 import { enrollments, users } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
 import { nowMs } from "@/lib/time";
 import { updateUserAccessAction } from "../content-actions";
 
@@ -15,8 +16,8 @@ export default async function AdminPeoplePage({
   searchParams: Promise<{ saved?: string }>;
 }) {
   const sp = await searchParams;
-  const staff = await requireUser(["admin", "reviewer", "instructor"]);
-  const canManage = staff.role === "admin";
+  const staff = await requirePermission("people", "view");
+  const canManage = await can(staff, "people", "edit");
   const [rows, enrollmentCounts] = await Promise.all([
     db.select().from(users).orderBy(desc(users.createdAt)).limit(100),
     db.select({ userId: enrollments.userId, n: sql<number>`count(*)::int` }).from(enrollments).groupBy(enrollments.userId),
@@ -85,7 +86,7 @@ export default async function AdminPeoplePage({
                     </th>
                     <td>
                       <div className="flex flex-wrap gap-1">
-                        <span className="chip text-[10px]">{u.role}</span>
+                        <span className="chip text-[10px]">{ROLE_LABELS[u.role] ?? u.role}</span>
                         <span className={`chip text-[10px] ${u.status === "active" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-rose-500/15 text-rose-700 dark:text-rose-300"}`}>{u.status}</span>
                         <span className={`chip text-[10px] ${activeTrial ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : ""}`}>
                           {activeTrial ? `trial · ${days}d` : u.subscriptionStatus}
@@ -99,10 +100,11 @@ export default async function AdminPeoplePage({
                         <input type="hidden" name="userId" value={u.id} />
                         <label className="sr-only" htmlFor={`role-${u.id}`}>Role</label>
                         <select id={`role-${u.id}`} name="role" defaultValue={u.role} className="field w-auto py-1 text-[11px]">
-                          <option value="student">student</option>
-                          <option value="reviewer">reviewer</option>
-                          <option value="instructor">instructor</option>
-                          <option value="admin">admin</option>
+                          {(["student", ...STAFF_ROLES] as const).map((r) => (
+                            <option key={r} value={r}>
+                              {ROLE_LABELS[r]}
+                            </option>
+                          ))}
                         </select>
                         <select name="status" defaultValue={u.status} aria-label="Status" className="field w-auto py-1 text-[11px]">
                           <option value="active">active</option>

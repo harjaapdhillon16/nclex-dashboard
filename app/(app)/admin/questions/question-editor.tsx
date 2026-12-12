@@ -4,8 +4,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, ImagePlus, Plus, Save, Trash2 } from "lucide-react";
 import { MedicalFigure } from "@/components/medical-figure";
-import { DIFFICULTIES, QUESTION_TYPE_LABELS, type QuestionType } from "@/lib/questions/types";
+import { DIFFICULTIES, QUESTION_TYPE_LABELS, type DragDropAnswer, type DragDropContent, type HotspotAnswer, type HotspotContent, type QuestionType } from "@/lib/questions/types";
+import { DragDropEditor, HotspotEditor } from "@/components/questions/format-editors";
 import { saveQuestionAction } from "../content-actions";
+import { LanguagePicker } from "@/components/language-picker";
+import { FormDraft } from "@/components/admin/form-draft";
 
 export type EditorQuestion = {
   id: number;
@@ -99,6 +102,7 @@ export function QuestionEditor({
   return (
     <form action={saveQuestionAction} className="space-y-5">
       {question?.id && <input type="hidden" name="id" value={question.id} />}
+      <FormDraft storageKey={`question:${question?.id ?? "new"}`} label="this question" />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/admin/questions" className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline">
           <ArrowLeft className="h-3.5 w-3.5" /> Back to questions
@@ -275,7 +279,21 @@ export function QuestionEditor({
           </div>
         )}
 
-        {!isOptionType && type !== "numeric" && (
+        {type === "true_false" && (
+          <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-muted/20 p-3 text-sm">
+            <span className="font-semibold">The statement is</span>
+            {["true", "false"].map((v) => (
+              <label key={v} className="flex items-center gap-2 capitalize">
+                <input type="radio" name="tfCorrect" value={v} defaultChecked={((question?.answer as { correct?: string } | null)?.correct ?? "true") === v} className="h-4 w-4" /> {v}
+              </label>
+            ))}
+          </div>
+        )}
+
+        {type === "hotspot" && <HotspotEditor content={question?.type === "hotspot" ? (question.content as HotspotContent) : null} answer={question?.type === "hotspot" ? (question.answer as HotspotAnswer) : null} />}
+        {type === "drag_drop" && <DragDropEditor content={question?.type === "drag_drop" ? (question.content as DragDropContent) : null} answer={question?.type === "drag_drop" ? (question.answer as DragDropAnswer) : null} />}
+
+        {!isOptionType && !["numeric", "true_false", "hotspot", "drag_drop"].includes(type) && (
           <div className="grid gap-3 lg:grid-cols-2">
             <div>
               <label className="label text-xs" htmlFor="contentJson">Content JSON — the layout the learner sees</label>
@@ -393,6 +411,14 @@ export function QuestionEditor({
           </div>
         </details>
       </section>
+
+      {!question && (
+      <section className="panel panel-pad">
+        <LanguagePicker
+          note="Optional. Tick languages and Claude writes a translated copy of the stem, options, rationale and teaching notes when you save. Learners can switch language while answering."
+        />
+      </section>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4">
         <p className="text-[11px] muted">

@@ -5,11 +5,12 @@ import * as XLSX from "xlsx";
 import { db } from "@/lib/db";
 import { caseStudies, questions, results } from "@/lib/db/schema";
 import { getCurrentUser, isStaff } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   // Exports include every learner's results, so staff only.
-  if (!user || !isStaff(user.role)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user || !isStaff(user.role) || !(await can(user, "import", "view"))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const url = new URL(request.url);
   const entity = url.searchParams.get("entity") ?? "questions";

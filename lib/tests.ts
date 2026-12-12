@@ -6,9 +6,11 @@ import type { TestKind } from "@/lib/db/schema";
 import { grade, isAnswered, shuffleContent } from "@/lib/questions/grade";
 import type { QuestionResponse, QuestionType, CaseSection } from "@/lib/questions/types";
 import { estimate, type Bucket, type Breakdown } from "@/lib/scoring";
-import { DIFFICULTY_B, initCat, updateCat, pickNext, readinessFromTheta, nextIsPretest, askedCount, seenIds, pickPretestPositions, timeoutDecision, type CatState } from "@/lib/adaptive";
-import { getReadinessConfig, READINESS_CAT } from "@/lib/access";
+import { DIFFICULTY_B, initCat, updateCat, pickNext, rampDifficulty, readinessFromTheta, nextIsPretest, askedCount, seenIds, pickPretestPositions, timeoutDecision, type CatState } from "@/lib/adaptive";
+import { getReadinessConfig, getReadinessOrder, expandReadinessOrder, READINESS_CAT } from "@/lib/access";
+import { CAT_EXAM_COUNT, catExamTitle } from "@/lib/cat-exams";
 import type { ScoringModel } from "@/lib/seed/catalog";
+import { pinVersions, withPinnedVersions } from "@/lib/question-pins";
 
 export type Exam = typeof exams.$inferSelect;
 type Q = typeof questions.$inferSelect;
@@ -33,7 +35,24 @@ export type TestConfig = {
   perSubject?: boolean;
   /** 1–6: run the fixed readiness exam with this number (questions tagged `readiness-exam-N`). */
   readinessSet?: number;
+  /** 1–6: which CAT Readiness Exam this is. Each exam draws from its own slice of the bank (question id mod 6). */
+  catExam?: number;
+  /* Exam papers built by an admin */
+  paperId?: number;
+  negativeMark?: number;
+  passPercent?: number | null;
+  showResults?: "immediately" | "after_close" | "never";
+  closesAt?: string | null;
+  showRationale?: boolean;
 };
+
+/** True while a paper's results are held back from the student. */
+export function resultsHidden(cfg: TestConfig, now = Date.now()) {
+  if (!cfg.paperId) return false;
+  if (cfg.showResults === "never") return true;
+  if (cfg.showResults === "after_close") return !cfg.closesAt || new Date(cfg.closesAt).getTime() > now;
+  return false;
+}
 
 /* ------------------------------------------------------------------ */
 /* Pool selection                                                      */
@@ -63,6 +82,7 @@ function baseConds(exam: Exam, cfg: TestConfig, userId: string, standalone = tru
   if (cfg.difficulties?.length) c.push(inArray(questions.difficulty, cfg.difficulties));
   if (cfg.types?.length) c.push(inArray(questions.type, cfg.types));
   if (cfg.tags?.length) c.push(sql`${questions.tags} && ${sql.raw(`ARRAY[${cfg.tags.map((t) => `'${t.replace(/[^a-z0-9_]/gi, "")}'`).join(",")}]::text[]`)}`);
+  if (cfg.catExam) c.push(sql`${questions.id} % ${CAT_EXAM_COUNT} = ${cfg.catExam - 1}`);
   c.push(poolFilter(userId, cfg.pool));
   return and(...c.filter(Boolean));
 }
@@ -76,6 +96,7 @@ async function pickCaseQuestionIds(exam: Exam, cfg: TestConfig, n: number): Prom
   if (cfg.systemIds?.length) conds.push(inArray(caseStudies.systemId, cfg.systemIds));
   if (cfg.topicIds?.length) conds.push(inArray(caseStudies.topicId, cfg.topicIds));
   if (cfg.caseStudyId) conds.push(eq(caseStudies.id, cfg.caseStudyId));
+  if (cfg.catExam) conds.push(sql`${caseStudies.id} % ${CAT_EXAM_COUNT} = ${cfg.catExam - 1}`);
   const cs = await db.select({ id: caseStudies.id }).from(caseStudies).where(and(...conds)).orderBy(sql`random()`).limit(n);
   const out: number[][] = [];
   for (const c of cs) {
@@ -145,12 +166,18 @@ export async function createTest(userId: string, exam: Exam, kind: TestKind, cfg
     const pool = await db.select({ id: questions.id, difficulty: questions.difficulty, categoryId: questions.categoryId }).from(questions).where(baseConds(exam, { ...cfg, count: 0 }, userId));
     const maxQ = Math.min(readiness.max, pool.length + caseIds.length);
     const minQ = Math.min(readiness.min, maxQ);
-    adaptive = initCat(minQ, maxQ, (exam.scoring as { passingStandard?: number }).passingStandard ?? 0, { pretest: pickPretestPositions(15, caseIds.length + 1, minQ) });
+    const ramp = expandReadinessOrder(await getReadinessOrder());
+    adaptive = initCat(minQ, maxQ, (exam.scoring as { passingStandard?: number }).passingStandard ?? 0, {
+      pretest: pickPretestPositions(15, caseIds.length + 1, minQ),
+      ramp: ramp.length ? ramp : undefined,
+      rampFrom: caseIds.length,
+    });
     const weights = await categoryWeights(exam);
-    const first = pickNext(adaptive, pool, weights);
+    // The first standalone item sits after the case block, so pick it as item caseIds.length + 1.
+    const first = pickNext({ ...adaptive, asked: caseIds.length }, pool, weights);
     ids = [...caseIds, ...(first ? [first.id] : [])];
     timeLimitSec = readiness.minutes * 60;
-    name = name ?? READINESS_CAT.title;
+    name = name ?? (cfg.catExam ? catExamTitle(cfg.catExam) : READINESS_CAT.title);
   } else if (kind === "readiness" && cfg.readinessSet) {
     // Fixed exam: every question carrying this exam's tag, in a fresh random order each attempt.
     const set = Math.trunc(cfg.readinessSet);
@@ -205,6 +232,7 @@ export async function createTest(userId: string, exam: Exam, kind: TestKind, cfg
 
   const [row] = await db.insert(tests).values({ userId, examId: exam.id, name: label, kind, mode: cfg.mode, config: cfg, questionIds: ids, timeLimitSec, adaptive }).returning();
   await db.insert(testAnswers).values(ids.map((qid, i) => ({ testId: row.id, userId, questionId: qid, position: i })));
+  await pinVersions(row.id);
   await db.update(enrollments).set({ lastActiveAt: new Date() }).where(and(eq(enrollments.userId, userId), eq(enrollments.examId, exam.id)));
   return row;
 }
@@ -240,18 +268,22 @@ async function pickNextFromDb(state: CatState, exam: Exam, cfg: TestConfig, user
     const [pre] = await db.select().from(questions).where(and(baseConds(exam, { ...cfg, pool: "all", count: 0 }, userId), notUsed)).orderBy(sql`random()`).limit(1);
     if (pre) return pre;
   }
-  for (const cat of ordered) {
-    const categoryId = Number(cat);
-    if (!Number.isFinite(categoryId)) continue;
-    const sample = await db
-      .select()
-      .from(questions)
-      .where(and(baseConds(exam, { ...cfg, pool: "all", count: 0 }, userId), eq(questions.categoryId, categoryId), notUsed))
-      .orderBy(sql`random()`)
-      .limit(24);
-    if (!sample.length) continue;
-    sample.sort((a, b) => Math.abs((DIFFICULTY_B[a.difficulty] ?? 0) - state.theta) - Math.abs((DIFFICULTY_B[b.difficulty] ?? 0) - state.theta) || Math.random() - 0.5);
-    return sample[0]!;
+  // Admin's opening difficulty order: serve that level first (any category if the blueprint's pick has none), then go adaptive.
+  const target = rampDifficulty(state);
+  for (const level of target ? [target, undefined] : [undefined]) {
+    for (const cat of ordered) {
+      const categoryId = Number(cat);
+      if (!Number.isFinite(categoryId)) continue;
+      const sample = await db
+        .select()
+        .from(questions)
+        .where(and(baseConds(exam, { ...cfg, pool: "all", count: 0 }, userId), eq(questions.categoryId, categoryId), level ? eq(questions.difficulty, level) : undefined, notUsed))
+        .orderBy(sql`random()`)
+        .limit(24);
+      if (!sample.length) continue;
+      sample.sort((a, b) => Math.abs((DIFFICULTY_B[a.difficulty] ?? 0) - state.theta) - Math.abs((DIFFICULTY_B[b.difficulty] ?? 0) - state.theta) || Math.random() - 0.5);
+      return sample[0]!;
+    }
   }
   const [fallback] = await db
     .select()
@@ -325,6 +357,8 @@ export type ClientQuestion = {
   caseStudyId: number | null;
   caseStep: number | null;
   ncjmmStep: string | null;
+  /** Admin-generated translations of the question text only (never the answer or rationale). */
+  translations?: Record<string, { language: string; stem: string; scenario: string | null; content: unknown }>;
 };
 export type Reveal = {
   answer: unknown;
@@ -350,12 +384,25 @@ export function sanitize(q: Q, names: Map<number, { name: string }>, randomize: 
     category: q.categoryId ? names.get(q.categoryId)?.name : undefined,
     topic: q.topicId ? names.get(q.topicId)?.name : undefined,
     caseStudyId: q.caseStudyId, caseStep: q.caseStep, ncjmmStep: q.ncjmmStep,
+    translations: clientTranslations(q, randomize, seed),
   };
+}
+function clientTranslations(q: Q, randomize: boolean, seed: number): ClientQuestion["translations"] {
+  const all = ((q.extras ?? {}) as { translations?: Record<string, { language: string; stem: string; scenario: string | null; content: unknown }> }).translations;
+  if (!all || !Object.keys(all).length) return undefined;
+  return Object.fromEntries(
+    Object.entries(all).map(([code, t]) => [
+      code,
+      { language: t.language, stem: t.stem, scenario: t.scenario ?? null, content: randomize ? shuffleContent(q.type as QuestionType, t.content as never, seed) : t.content },
+    ]),
+  );
 }
 export const revealOf = (q: Q, a?: { isCorrect: boolean | null; score: number | null; maxScore: number | null; feedback?: unknown }): Reveal => ({
   answer: q.answer, rationale: q.rationale, optionExplanations: q.optionExplanations, extras: q.extras,
   isCorrect: a?.isCorrect ?? null, score: a?.score ?? null, maxScore: a?.maxScore ?? null, feedback: a?.feedback,
 });
+
+const hideRationale = (r: Reveal, cfg: TestConfig): Reveal => (cfg.showRationale === false ? { ...r, rationale: "", optionExplanations: null, extras: null } : r);
 
 /** Case sections visible at a given step — progressive disclosure enforced server-side. */
 export async function caseFor(caseStudyId: number, upToStep: number): Promise<ClientCase | null> {
@@ -369,11 +416,12 @@ export async function loadRunner(testId: number, userId: string) {
   if (!t) return null;
   const [exam] = await db.select().from(exams).where(eq(exams.id, t.examId));
   const answers = await db.select().from(testAnswers).where(eq(testAnswers.testId, t.id)).orderBy(asc(testAnswers.position));
-  const qs = t.questionIds.length ? await db.select().from(questions).where(inArray(questions.id, t.questionIds)) : [];
+  const qs = await withPinnedVersions(t.questionIds.length ? await db.select().from(questions).where(inArray(questions.id, t.questionIds)) : [], answers);
   const qmap = new Map(qs.map((q) => [q.id, q]));
   const names = await taxonomyNames(exam.id);
   const cfg = t.config as TestConfig;
   const done = t.status === "completed";
+  const hidden = resultsHidden(cfg);
   const bm = await db.select({ q: bookmarks.questionId }).from(bookmarks).where(eq(bookmarks.userId, userId));
   const bms = new Set(bm.map((b) => b.q));
   const ns = t.questionIds.length ? await db.select().from(notes).where(and(eq(notes.userId, userId), inArray(notes.questionId, t.questionIds))) : [];
@@ -382,7 +430,7 @@ export async function loadRunner(testId: number, userId: string) {
   const items = t.questionIds.map((qid, i) => {
     const q = qmap.get(qid)!;
     const a = answers.find((x) => x.questionId === qid);
-    const show = done || (t.mode === "tutor" && a?.submitted);
+    const show = !hidden && (done || (t.mode === "tutor" && a?.submitted));
     return {
       position: i,
       question: sanitize(q, names, cfg.randomizeOptions !== false, t.id * 7919 + qid),
@@ -392,7 +440,7 @@ export async function loadRunner(testId: number, userId: string) {
       timeSpentSec: a?.timeSpentSec ?? 0,
       bookmarked: bms.has(qid),
       note: nmap.get(qid) ?? "",
-      reveal: show ? revealOf(q, a ? { isCorrect: a.isCorrect, score: a.score, maxScore: a.maxScore, feedback: a.feedback } : undefined) : null,
+      reveal: show ? hideRationale(revealOf(q, a ? { isCorrect: a.isCorrect, score: a.score, maxScore: a.maxScore, feedback: a.feedback } : undefined), cfg) : null,
     };
   });
   // case data per case id, revealed up to the furthest step the student has reached (or all once done)
@@ -436,7 +484,9 @@ export async function saveAnswer(userId: string, testId: number, questionId: num
   let adaptiveState: CatState | null = null;
   let adaptiveIds: number[] | null = null;
   let finished = false;
-  const [q] = await db.select().from(questions).where(eq(questions.id, questionId));
+  const [current] = await db.select().from(questions).where(eq(questions.id, questionId));
+  const pinned = a ?? (await db.select({ questionId: testAnswers.questionId, questionVersion: testAnswers.questionVersion }).from(testAnswers).where(and(eq(testAnswers.testId, testId), eq(testAnswers.questionId, questionId))))[0];
+  const [q] = await withPinnedVersions([current], pinned ? [pinned] : []);
 
   if (input.submit) {
     const resp = input.response !== undefined ? input.response : (a?.response as QuestionResponse | null);
@@ -465,7 +515,7 @@ export async function saveAnswer(userId: string, testId: number, questionId: num
         const next = await pickNextFromDb(state, exam, cfg, userId);
         if (next) {
           ids = [...ids, next.id];
-          await db.insert(testAnswers).values({ testId, userId, questionId: next.id, position: ids.length - 1 });
+          await db.insert(testAnswers).values({ testId, userId, questionId: next.id, position: ids.length - 1, questionVersion: next.version });
           appended = sanitize(next, new Map(), cfg.randomizeOptions !== false, t.id * 7919 + next.id);
         } else state = { ...state, done: true, stop: "pool", decision: state.decision ?? (state.theta > state.passingStandard ? "above" : "below") };
       }
@@ -530,13 +580,14 @@ export async function finishTest(userId: string, testId: number, elapsedSec?: nu
   if (t.status === "completed") return t.id;
   const [exam] = await db.select().from(exams).where(eq(exams.id, t.examId));
   const answers = await db.select().from(testAnswers).where(eq(testAnswers.testId, testId)).orderBy(asc(testAnswers.position));
-  const qs = await db.select().from(questions).where(inArray(questions.id, answers.map((a) => a.questionId)));
+  const qs = await withPinnedVersions(await db.select().from(questions).where(inArray(questions.id, answers.map((a) => a.questionId))), answers);
   const qmap = new Map(qs.map((q) => [q.id, q]));
   const names = await taxonomyNames(exam.id);
   const nm = (id: number | null) => (id ? names.get(id)?.name : undefined);
 
   const bd: Breakdown = { category: {}, subject: {}, system: {}, topic: {}, type: {}, difficulty: {}, tag: {}, ncjmm: {}, caseStudy: {} };
   let correct = 0, incorrect = 0, unanswered = 0, pts = 0, maxPts = 0, totalTime = 0, wPts = 0, wMax = 0;
+  let penalty = 0; // negative marking on exam papers
   const productive: number[] = [];
   const timeline: { pos: number; time: number; correct: boolean | null }[] = [];
   const DW: Record<string, number> = { easy: 0.7, moderate: 1, difficult: 1.3, advanced: 1.6, challenge: 2 };
@@ -565,6 +616,7 @@ export async function finishTest(userId: string, testId: number, elapsedSec?: nu
       else incorrect++;
     }
     const p = score ?? 0, m = maxScore ?? 0;
+    if (answered && isCorrect === false && (t.config as TestConfig).negativeMark) penalty += m * (t.config as TestConfig).negativeMark!;
     pts += p;
     maxPts += m;
     wPts += p * (DW[q.difficulty] ?? 1);
@@ -614,8 +666,21 @@ export async function finishTest(userId: string, testId: number, elapsedSec?: nu
     nextTest: weak.length ? "Weak-area test focusing on: " + weak.map((w) => w.name).slice(0, 3).join(", ") : percent >= 75 ? "Take a timed mixed test or full-length mock exam" : "Repeat a tutor-mode practice set on missed topics",
     plan: buildPlan(weak.map((w) => w.name), percent),
   };
+  const pcfg = t.config as TestConfig;
+  let netPercent: number | null = null;
+  let passed: boolean | null = null;
+  if (pcfg.paperId) {
+    netPercent = maxPts > 0 ? (Math.max(0, pts - penalty) / maxPts) * 100 : percent;
+    passed = pcfg.passPercent != null ? netPercent >= pcfg.passPercent : null;
+    est.headline = passed == null ? `${Math.round(netPercent)}%` : passed ? `Passed · ${Math.round(netPercent)}%` : `Not passed · ${Math.round(netPercent)}%`;
+    est.detail = [
+      penalty ? `Negative marking took off ${penalty.toFixed(2)} of ${maxPts} marks (raw ${percent.toFixed(1)}%).` : "",
+      pcfg.passPercent != null ? `Pass mark ${pcfg.passPercent}%.` : "",
+    ].filter(Boolean).join(" ") || est.detail;
+  }
   await db.update(tests).set({ status: "completed", completedAt: new Date(), elapsedSec: elapsedSec ?? t.elapsedSec }).where(eq(tests.id, testId));
   await db.insert(results).values({
+    netPercent, passed,
     testId, userId, examId: exam.id, total, correct, incorrect, unanswered, percent, pointsEarned: pts, pointsPossible: maxPts,
     totalTimeSec: totalTime, avgTimeSec: total ? totalTime / total : 0, breakdown: { ...bd, timeline }, estimate: est, recommendations,
   }).onConflictDoNothing();

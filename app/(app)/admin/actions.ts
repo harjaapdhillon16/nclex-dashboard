@@ -16,7 +16,9 @@ import {
   type QuestionStatus,
   type Role,
 } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
+import { requirePermission, can } from "@/lib/permissions";
+import { moveToTrash } from "@/lib/trash";
+import { ROLES } from "@/lib/db/schema";
 import { audit } from "@/lib/security";
 import { generateQuestions } from "@/lib/ai";
 import { importQuestions } from "@/lib/seed/importer";
@@ -24,7 +26,7 @@ import { FEATURE_KEYS, type FeatureKey } from "@/lib/seed/catalog";
 import type { Difficulty, QuestionType, SeedQuestion } from "@/lib/questions/types";
 
 export async function transitionQuestionWorkflowAction(formData: FormData) {
-  const user = await requireUser(["admin", "reviewer", "instructor"]);
+  const user = await requirePermission("questions", "approve");
   const questionId = Number(formData.get("questionId"));
   const toStatus = String(formData.get("toStatus")) as QuestionStatus;
   const decision = String(formData.get("decision") || toStatus);
@@ -36,8 +38,11 @@ export async function transitionQuestionWorkflowAction(formData: FormData) {
   if (!q) return;
 
   // Enforce separation of duties for non-admin reviewers publishing their own items
-  if (toStatus === "published" && user.role === "reviewer" && q.createdBy === user.id) {
-    throw new Error("Reviewers cannot publish items they authored themselves.");
+  if (toStatus === "published" && !(await can(user, "questions", "publish"))) {
+    throw new Error("Your role cannot publish questions. Approve it and a publisher will put it live.");
+  }
+  if (toStatus === "published" && user.role !== "admin" && q.createdBy === user.id) {
+    throw new Error("You cannot publish items you authored yourself.");
   }
 
   await db
@@ -67,7 +72,7 @@ export async function transitionQuestionWorkflowAction(formData: FormData) {
 }
 
 export async function createQuestionAction(formData: FormData) {
-  const user = await requireUser(["admin", "reviewer", "instructor"]);
+  const user = await requirePermission("questions", "add");
   const examSlug = String(formData.get("examSlug") ?? "nclex-rn");
   const [exam] = await db.select().from(exams).where(eq(exams.slug, examSlug)).limit(1);
   if (!exam) return;
@@ -188,7 +193,7 @@ export async function createQuestionAction(formData: FormData) {
 }
 
 export async function duplicateQuestionAction(formData: FormData) {
-  const user = await requireUser(["admin", "reviewer"]);
+  const user = await requirePermission("questions", "add");
   const questionId = Number(formData.get("questionId"));
   const [q] = await db.select().from(questions).where(eq(questions.id, questionId)).limit(1);
   if (!q) return;
@@ -226,15 +231,15 @@ export async function duplicateQuestionAction(formData: FormData) {
 }
 
 export async function deleteQuestionAction(formData: FormData) {
-  const user = await requireUser(["admin"]);
+  const user = await requirePermission("questions", "delete");
   const questionId = Number(formData.get("questionId"));
-  await db.delete(questions).where(eq(questions.id, questionId));
-  await audit(user.id, "question.delete", "question", questionId);
+  await moveToTrash("question", questionId, user.id);
+  await audit(user.id, "question.trash", "question", questionId);
   revalidatePath("/admin/questions");
 }
 
 export async function runAiGeneratorAction(formData: FormData) {
-  const user = await requireUser(["admin", "reviewer"]);
+  const user = await requirePermission("ai", "add");
   const examSlug = String(formData.get("examSlug") ?? "nclex-rn");
   const [exam] = await db.select().from(exams).where(eq(exams.slug, examSlug)).limit(1);
   if (!exam) return;
@@ -298,7 +303,7 @@ export async function runAiGeneratorAction(formData: FormData) {
 }
 
 export async function createOrUpdateExamCourseAction(formData: FormData) {
-  const user = await requireUser(["admin"]);
+  const user = await requirePermission("exams", "edit");
   const mode = String(formData.get("actionMode") ?? "create");
 
   if (mode === "toggle_status") {
@@ -412,11 +417,21 @@ export async function createOrUpdateExamCourseAction(formData: FormData) {
 }
 
 export async function updateUserRoleOrStatusAction(formData: FormData) {
-  const admin = await requireUser(["admin"]);
+  const admin = await requirePermission("people", "edit");
   const userId = String(formData.get("userId"));
-  const role = String(formData.get("role") ?? "student") as Role;
+  const requested = String(formData.get("role") ?? "") as Role;
   const status = String(formData.get("status") ?? "active");
   const subscriptionStatus = String(formData.get("subscriptionStatus") ?? "free");
+  const [target] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1);
+  if (!target) return;
+  // Changing someone's role needs the roles permission; only a Super Admin can grant or remove Super Admin.
+  let role: Role = target.role;
+  if (requested && requested !== target.role && (ROLES as readonly string[]).includes(requested)) {
+    const mayAssign = (await can(admin, "roles", "edit")) && (admin.role === "admin" || (requested !== "admin" && target.role !== "admin"));
+    if (!mayAssign) throw new Error("You do not have permission to change this person's role.");
+    if (userId === admin.id && requested !== "admin" && admin.role === "admin") throw new Error("You cannot remove your own Super Admin role.");
+    role = requested;
+  }
 
   await db
     .update(users)
@@ -428,7 +443,7 @@ export async function updateUserRoleOrStatusAction(formData: FormData) {
 }
 
 export async function resolveQuestionReportAction(formData: FormData) {
-  const staff = await requireUser(["admin", "reviewer"]);
+  const staff = await requirePermission("questions", "edit");
   const reportId = Number(formData.get("reportId"));
   await db.update(questionReports).set({ status: "resolved" }).where(eq(questionReports.id, reportId));
   await audit(staff.id, "report.resolve", "question_report", reportId);

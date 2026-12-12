@@ -1,13 +1,13 @@
 import Link from "next/link";
+import { can, requirePermission } from "@/lib/permissions";
 import { ArrowLeft } from "lucide-react";
-import { requireUser } from "@/lib/auth";
 import { QuestionEditor } from "../question-editor";
 import { loadEditorData } from "../_data";
 
 export const metadata = { title: "New question · Admin" };
 
 export default async function NewQuestionPage() {
-  const staff = await requireUser(["admin", "reviewer", "instructor"]);
+  const staff = await requirePermission("questions", "view");
   const { allExams, taxonomies, figureKeys } = await loadEditorData();
 
   return (
@@ -26,7 +26,7 @@ export default async function NewQuestionPage() {
         examOptions={allExams}
         taxonomies={taxonomies}
         figureKeys={figureKeys}
-        canPublish={staff.role === "admin"}
+        canPublish={await can(staff, "questions", "publish")}
       />
     </div>
   );

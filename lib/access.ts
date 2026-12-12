@@ -39,13 +39,40 @@ type AccessConfig = { trialDays: number; freeQuestionsPerDay: number };
 export type ReadinessConfig = { min: number; max: number; minutes: number };
 
 /** Admin-editable CAT shape. Bounds keep the examination inside the NCLEX simulation rules. */
+/** The readiness CAT rules are fixed: 85–150 items and a five-hour clock, like the real NCLEX-RN. */
 export async function getReadinessConfig(): Promise<ReadinessConfig> {
-  const [row] = await db.select().from(settings).where(eq(settings.key, "readiness")).limit(1);
-  const value = (row?.value ?? {}) as Partial<ReadinessConfig>;
-  const min = Math.max(85, Math.min(150, Number(value.min) || READINESS_CAT.min));
-  const max = Math.max(min, Math.min(150, Number(value.max) || READINESS_CAT.max));
-  const minutes = Math.max(60, Math.min(480, Number(value.minutes) || READINESS_CAT.minutes));
-  return { min, max, minutes };
+  return { min: READINESS_CAT.min, max: READINESS_CAT.max, minutes: READINESS_CAT.minutes };
+}
+
+/**
+ * Admin-set difficulty order for the opening of the readiness CAT. Each stage serves `count`
+ * standalone items of one difficulty, in order (e.g. 5 easy → 5 moderate → 5 difficult). After the
+ * last stage the adaptive engine picks items by ability as usual. Case-study items are not affected.
+ */
+export type ReadinessOrderStage = { difficulty: string; count: number };
+export type ReadinessOrderConfig = { enabled: boolean; stages: ReadinessOrderStage[] };
+export const DEFAULT_READINESS_ORDER: ReadinessOrderConfig = {
+  enabled: true,
+  stages: [
+    { difficulty: "easy", count: 5 },
+    { difficulty: "moderate", count: 5 },
+    { difficulty: "difficult", count: 5 },
+  ],
+};
+export const READINESS_ORDER_MAX_STAGES = 5;
+
+export async function getReadinessOrder(): Promise<ReadinessOrderConfig> {
+  const [row] = await db.select().from(settings).where(eq(settings.key, "readiness_order")).limit(1);
+  if (!row) return DEFAULT_READINESS_ORDER;
+  const v = (row.value ?? {}) as Partial<ReadinessOrderConfig>;
+  const stages = Array.isArray(v.stages) ? v.stages.filter((x) => x && typeof x.difficulty === "string" && Number(x.count) > 0).map((x) => ({ difficulty: x.difficulty, count: Math.min(50, Math.trunc(Number(x.count))) })) : [];
+  return { enabled: Boolean(v.enabled), stages };
+}
+
+/** Expands the stages into one difficulty per item, e.g. ["easy","easy",…,"moderate",…]. */
+export function expandReadinessOrder(cfg: ReadinessOrderConfig): string[] {
+  if (!cfg.enabled) return [];
+  return cfg.stages.flatMap((s) => Array.from({ length: s.count }, () => s.difficulty));
 }
 
 export type ExamInstructionsConfig = { readiness: string; mock: string };
@@ -76,7 +103,7 @@ export async function getAccessConfig(): Promise<AccessConfig> {
 }
 
 export function accessFor(user: Pick<CurrentUser, "role" | "subscriptionStatus" | "trialEndsAt">, config: AccessConfig = { trialDays: TRIAL_DAYS, freeQuestionsPerDay: FREE_QUESTIONS_PER_DAY }): AccessState {
-  if (user.role === "admin" || user.role === "reviewer" || user.role === "instructor") {
+  if (user.role !== "student") {
     return { status: "staff", label: "Staff access", hasFullAccess: true, trialEndsAt: user.trialEndsAt ?? null, daysLeft: null, questionLimit: null };
   }
 

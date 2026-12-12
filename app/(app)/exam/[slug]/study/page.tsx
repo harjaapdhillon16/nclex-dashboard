@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq, ne } from "drizzle-orm";
-import { ArrowLeft, BookOpen, Clock, FileText, Video } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronRight, Clock, FileText, Video } from "lucide-react";
+import { subjectStyle } from "@/lib/subject-style";
 import { db } from "@/lib/db";
 import { exams, studyMaterials } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
@@ -40,7 +41,7 @@ export default async function ExamStudyMaterialsPage({
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to {exam.shortName} Home
         </Link>
-        <h1 className="text-2xl font-bold tracking-tight">{exam.shortName} — all study notes</h1>
+        <h1 className="text-3xl font-bold tracking-tight">{exam.shortName} study notes</h1>
         <p className="text-xs sm:text-sm muted max-w-2xl">
           Every lesson for this course in one list. If you&apos;re not sure where to begin, the{" "}
           <Link href={`/exam/${exam.slug}/learn`} className="text-accent underline">
@@ -79,23 +80,25 @@ export default async function ExamStudyMaterialsPage({
       <div className="space-y-3">
         {filtered.map((m) => {
           const topicName = m.topicId ? taxMap.get(m.topicId)?.name : null;
+          const st = subjectStyle(m.title, topicName);
+          const Icon = st.icon;
           return (
-            <Link key={m.id} href={`/exam/${exam.slug}/study/${m.id}`} className="panel group flex items-start justify-between gap-4 p-5 transition hover:border-accent/40 hover:bg-muted/20">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Link key={m.id} href={`/exam/${exam.slug}/study/${m.id}`} className="panel group flex items-center gap-4 px-4 py-3.5 transition hover:-translate-y-px hover:border-accent/50 hover:shadow-sm">
+              <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${st.tile}`}>
+                <Icon className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <h2 className="text-base font-bold leading-snug">{m.title}</h2>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
                   <span className="chip bg-accent-subtle text-accent border-accent/25 capitalize font-semibold">
                     {m.kind === "video" ? <Video className="h-3.5 w-3.5" /> : m.kind === "guide" ? <BookOpen className="h-3.5 w-3.5" /> : <FileText className="h-3.5 w-3.5" />}
                     {m.kind}
                   </span>
                   {topicName && <span className="chip bg-muted/60">{topicName}</span>}
-                  {m.durationMinutes && <span className="inline-flex items-center gap-1 muted"><Clock className="h-3 w-3" /> {m.durationMinutes} min read</span>}
+                  {m.durationMinutes && <span className="inline-flex items-center gap-1 muted"><Clock className="h-3.5 w-3.5" /> {m.durationMinutes} min read</span>}
                 </div>
-                <h2 className="text-base font-bold">{m.title}</h2>
-                {m.summary && <p className="text-xs leading-relaxed muted">{m.summary}</p>}
               </div>
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold muted group-hover:bg-accent-subtle group-hover:text-accent">
-                Read guide
-              </span>
+              <ChevronRight className="h-6 w-6 shrink-0 muted transition group-hover:translate-x-0.5 group-hover:text-accent" />
             </Link>
           );
         })}

@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { asc, sql } from "drizzle-orm";
+import { can, requirePermission } from "@/lib/permissions";
+import { RowTools } from "@/components/admin/row-tools";
+import { asc, sql, ne } from "drizzle-orm";
 import { FlaskConical, PlusCircle, Save, Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
 import { caseStudies, exams, questions } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
 import { deleteCaseStudyAction, saveCaseStudyAction } from "../content-actions";
 
 export const metadata = { title: "Case studies · Admin" };
@@ -14,15 +15,16 @@ export default async function AdminCasesPage({
   searchParams: Promise<{ saved?: string; error?: string }>;
 }) {
   const sp = await searchParams;
-  const staff = await requireUser(["admin", "reviewer", "instructor"]);
+  const staff = await requirePermission("cases", "view");
   const [allExams, cases, counts] = await Promise.all([
     db.select().from(exams).orderBy(asc(exams.displayOrder)),
-    db.select().from(caseStudies).orderBy(asc(caseStudies.title)).limit(100),
+    db.select().from(caseStudies).where(ne(caseStudies.status, "trashed")).orderBy(asc(caseStudies.title)).limit(100),
     db.select({ caseId: questions.caseStudyId, n: sql<number>`count(*)::int` }).from(questions).where(sql`${questions.caseStudyId} is not null`).groupBy(questions.caseStudyId),
   ]);
   const examById = new Map(allExams.map((e) => [e.id, e]));
   const countByCase = new Map(counts.map((c) => [c.caseId, Number(c.n)]));
-  const canDelete = staff.role === "admin";
+  const canDelete = await can(staff, "cases", "delete");
+  const [canAdd, canEdit] = await Promise.all([can(staff, "cases", "add"), can(staff, "cases", "edit")]);
 
   return (
     <div className="space-y-6">
@@ -44,7 +46,7 @@ export default async function AdminCasesPage({
         </div>
       )}
 
-      <details className="panel panel-pad">
+      <details id="new-case" className="panel panel-pad scroll-mt-20">
         <summary className="flex cursor-pointer select-none items-center gap-2 text-sm font-bold text-accent">
           <PlusCircle className="h-4 w-4" /> Add a case study from JSON
         </summary>
@@ -100,7 +102,7 @@ export default async function AdminCasesPage({
             <details key={c.id} className="panel overflow-hidden">
               <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3.5 text-xs hover:bg-muted/40">
                 <span className="chip font-semibold">{examById.get(c.examId)?.shortName ?? "—"}</span>
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">{c.title}</span>
+                <span className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug">{c.title}</span>
                 <span className="chip text-[10px]">{countByCase.get(c.id) ?? 0} items</span>
                 <span className={`chip text-[10px] ${c.status === "published" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-amber-500/15 text-amber-700 dark:text-amber-300"}`}>{c.status}</span>
               </summary>
@@ -116,10 +118,11 @@ export default async function AdminCasesPage({
                   <div><label className="label text-xs">Summary</label><textarea name="summary" rows={3} defaultValue={c.summary} required className="field text-sm" /></div>
                   <div className="flex items-center gap-2"><button type="submit" className="btn btn-primary btn-sm"><Save className="h-3.5 w-3.5" /> Save case</button><span className="text-[10px] muted">Edit the linked questions from the Questions editor.</span></div>
                 </form>
+                <RowTools kind="case" id={c.id} status={c.status} back="/admin/cases" canAdd={canAdd} canEdit={canEdit} />
                 {canDelete && (
-                  <form action={deleteCaseStudyAction} className="border-t border-border pt-3">
+                  <form action={deleteCaseStudyAction}>
                     <input type="hidden" name="id" value={c.id} />
-                    <button type="submit" className="btn btn-secondary btn-sm text-rose-600"><Trash2 className="h-3.5 w-3.5" /> Delete case and its items</button>
+                    <button type="submit" className="btn btn-secondary btn-sm text-rose-600"><Trash2 className="h-3.5 w-3.5" /> Move to recycle bin</button>
                   </form>
                 )}
               </div>

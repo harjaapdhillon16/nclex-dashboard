@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import "./globals.css";
+import { ClickFeedback } from "@/components/click-feedback";
 
 export const metadata: Metadata = {
   title: { default: "QREXq — Exam preparation", template: "%s · QREXq" },
@@ -17,7 +19,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <meta name="color-scheme" content="light dark" />
         <script dangerouslySetInnerHTML={{ __html: boot }} />
       </head>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        {children}
+        <Suspense fallback={null}>
+          <ClickFeedback />
+        </Suspense>
+      </body>
     </html>
   );
 }

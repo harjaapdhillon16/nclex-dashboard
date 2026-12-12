@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { VideoPlayer } from "@/components/video-player";
+import { videoSource } from "@/lib/video";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Clock, FileText, Layers, PenLine, Video } from "lucide-react";
@@ -79,7 +81,7 @@ export default async function UnitPage({ params }: { params: Promise<{ slug: str
                         ) : (
                           <FileText className="h-3.5 w-3.5" />
                         )}
-                        {l.kind === "guide" ? "Guide" : l.kind === "video" ? "AI video lesson" : "Notes"}
+                        {l.kind === "guide" ? "Guide" : l.kind === "video" ? (videoSource(l.url) ? "Video lesson" : "AI video lesson") : "Notes"}
                       </span>
                       {l.durationMinutes && (
                         <span className="inline-flex items-center gap-1 muted">
@@ -93,12 +95,15 @@ export default async function UnitPage({ params }: { params: Promise<{ slug: str
                   </div>
                   <ChevronDown className="mt-1 h-4 w-4 shrink-0 muted transition-transform group-open:rotate-180" />
                 </summary>
-                {l.body && (
+                {(l.body || (l.kind === "video" && videoSource(l.url))) && (
                   <div className="border-t border-border bg-muted/20 px-5 py-4 space-y-4">
-                    {l.kind === "video" && (
-                      <AIVideoLesson title={l.title} scenes={materialLessonScenes(l.title, l.summary, l.body)} />
-                    )}
-                    <MarkdownText text={l.body} />
+                    {l.kind === "video" &&
+                      (videoSource(l.url) ? (
+                        <VideoPlayer url={l.url!} title={l.title} meta={l.meta} />
+                      ) : (
+                        <AIVideoLesson title={l.title} scenes={materialLessonScenes(l.title, l.summary, l.body)} />
+                      ))}
+                    {l.body && <MarkdownText text={l.body} />}
                     {l.topicId && l.topicQuestionCount > 0 && (
                       <form action={startCustomTestAction} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3">
                         <input type="hidden" name="examSlug" value={exam.slug} />
