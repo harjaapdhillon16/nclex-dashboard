@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   Loader2,
@@ -109,6 +109,42 @@ export function AppShell({
   // While a page is loading, highlight where the user is going rather than where they were.
   const pendingPath = usePendingPath();
   const pathname = pendingPath?.split("?")[0] ?? currentPath;
+  const currentSearch = useSearchParams()?.toString() ?? "";
+  // The #section part of the address, for sub-options that jump within a page (e.g. Settings → Exam instructions).
+  const [hash, setHash] = useState("");
+  useEffect(() => {
+    const read = () => setHash(window.location.hash);
+    read();
+    // Next updates the address with pushState, which fires no hashchange, so also re-read after link clicks.
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.("a[href*='#']")) setTimeout(read, 0);
+    };
+    window.addEventListener("hashchange", read);
+    window.addEventListener("popstate", read);
+    document.addEventListener("click", onClick);
+    return () => {
+      window.removeEventListener("hashchange", read);
+      window.removeEventListener("popstate", read);
+      document.removeEventListener("click", onClick);
+    };
+  }, [currentPath, currentSearch]);
+  // Where the user is (or is going): path, query and #section.
+  const here = pendingPath
+    ? { path: pathname, params: new URLSearchParams(pendingPath.split("?")[1] ?? ""), hash: "" }
+    : { path: currentPath, params: new URLSearchParams(currentSearch), hash };
+  /** Of a dropdown's sub-options, the one that matches the current address most closely (or none). */
+  const activeChildHref = (children: { href: string }[]) => {
+    let best: { href: string; score: number } | null = null;
+    for (const c of children) {
+      const u = new URL(c.href, "http://x");
+      if (u.pathname !== here.path) continue;
+      if ([...u.searchParams].some(([k, v]) => here.params.get(k) !== v)) continue;
+      if (u.hash && u.hash !== here.hash) continue;
+      const score = [...u.searchParams].length + (u.hash ? 1 : 0);
+      if (!best || score > best.score) best = { href: c.href, score };
+    }
+    return best?.href ?? null;
+  };
   const router = useRouter();
   const drawerRef = useRef<HTMLDialogElement>(null);
   const [scale, setScale] = useState("100%");
@@ -349,13 +385,14 @@ export function AppShell({
         </div>
         {open && (
           <ul className="mb-1 ml-5 mt-0.5 space-y-0.5 border-l border-white/10 pl-3">
-            {item.children.map((c) => {
-              const childActive = pendingPath ? pendingPath === c.href : !/[?#]/.test(c.href) && pathname === c.href;
+            {item.children.map((c, _i, all) => {
+              const childActive = activeChildHref(all) === c.href;
               return (
                 <li key={c.href + c.label}>
                   <Link
                     href={c.href}
                     onClick={onNavigate}
+                    aria-current={childActive ? "page" : undefined}
                     className={`block truncate rounded-lg px-2.5 py-1.5 text-[0.82rem] transition ${
                       childActive ? "bg-white/10 font-semibold text-white" : "text-sidebar-fg/75 hover:bg-white/10 hover:text-white"
                     }`}
