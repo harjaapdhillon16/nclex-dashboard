@@ -1,7 +1,10 @@
 import { asc, eq } from "drizzle-orm";
-import { CalendarClock, CheckCircle2, CreditCard, LockKeyhole, ShieldCheck, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { CalendarClock, CheckCircle2, LockKeyhole, ShieldCheck, Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
-import { plans, settings } from "@/lib/db/schema";
+import { plans } from "@/lib/db/schema";
+import { formatMoney, getBillingConfig, planDays, planPrice } from "@/lib/billing";
+import { CheckoutButton } from "@/components/checkout-button";
 import { requireUser } from "@/lib/auth";
 import { getAccess } from "@/lib/access";
 
@@ -13,8 +16,8 @@ export default async function PlansPage({
   const user = await requireUser();
   const sp = await searchParams;
   const planRows = await db.select().from(plans).where(eq(plans.active, true)).orderBy(asc(plans.displayOrder));
-  const [paySetting] = await db.select().from(settings).where(eq(settings.key, "payments")).limit(1);
-  const paymentsEnabled = Boolean((paySetting?.value as { enabled?: boolean } | undefined)?.enabled);
+  const billing = await getBillingConfig();
+  const paymentsEnabled = billing.enabled;
   const access = await getAccess(user);
 
   return (
@@ -75,8 +78,8 @@ export default async function PlansPage({
         <div className="rounded-2xl border border-accent/30 bg-accent-subtle/50 p-4 text-xs flex items-center gap-3">
           <ShieldCheck className="h-5 w-5 text-accent shrink-0" />
           <div>
-            <strong>Payment gateway standby:</strong> live checkout is disabled in this environment. Plans are shown for
-            evaluation and an administrator can assign access manually; your free pass remains fully usable.
+            <strong>Online payment is not open yet.</strong> Plans are shown so you can compare them. Your free pass and the free
+            plan keep working.
           </div>
         </div>
       )}
@@ -92,7 +95,7 @@ export default async function PlansPage({
             downloads?: boolean;
             seats?: number;
           };
-          const isCurrent = user.subscriptionStatus === p.slug;
+          const isCurrent = user.subscriptionStatus === p.kind && p.kind !== "free";
           return (
             <div
               key={p.id}
@@ -115,11 +118,15 @@ export default async function PlansPage({
 
                 <div className="pt-1">
                   {p.kind === "institution" ? (
-                    <div className="text-2xl font-bold">Custom Quote</div>
+                    <div className="text-2xl font-bold">Custom quote</div>
                   ) : (
-                    <div className="text-2xl font-bold">
-                      ${(p.priceCents / 100).toFixed(0)}
-                      <span className="text-xs font-normal muted"> / {p.interval}</span>
+                    <div>
+                      {planPrice(p) < p.priceCents && <div className="text-sm muted line-through">{formatMoney(p.priceCents, p.currency)}</div>}
+                      <div className="text-2xl font-bold">
+                        {formatMoney(planPrice(p), p.currency)}
+                        <span className="text-xs font-normal muted"> / {planDays(p)} days</span>
+                      </div>
+                      {billing.gstPercent > 0 && <div className="text-[11px] muted">{billing.pricesIncludeGst ? "Includes" : "Plus"} {billing.gstPercent}% GST</div>}
                     </div>
                   )}
                 </div>
@@ -150,14 +157,13 @@ export default async function PlansPage({
                 </ul>
               </div>
 
-              <button
-                type="button"
-                disabled={!paymentsEnabled || isCurrent}
-                className={`btn btn-sm w-full ${isCurrent ? "btn-secondary" : "btn-primary"}`}
-              >
-                <CreditCard className="h-3.5 w-3.5" />
-                {isCurrent ? "Active Plan" : paymentsEnabled ? "Select Plan" : "Checkout Disabled (Demo Free)"}
-              </button>
+              {p.kind === "institution" ? (
+                <Link href="mailto:?subject=Institution%20plan" className="btn btn-secondary btn-sm w-full">Contact us</Link>
+              ) : isCurrent ? (
+                <Link href="/billing" className="btn btn-secondary btn-sm w-full">Active plan · Renew</Link>
+              ) : (
+                <CheckoutButton planId={p.id} planName={p.name} label={paymentsEnabled ? (planPrice(p) > 0 ? "Buy now" : "Activate") : "Coming soon"} disabled={!paymentsEnabled || p.kind === "free"} />
+              )}
             </div>
           );
         })}

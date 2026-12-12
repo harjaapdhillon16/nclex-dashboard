@@ -34,6 +34,8 @@ import {
   XCircle,
 } from "lucide-react";
 import type { ClientCase, ClientQuestion, Reveal } from "@/lib/tests";
+import { DragDropQuestion, HotspotQuestion } from "@/components/questions/new-formats";
+import type { DragDropAnswer, DragDropContent, HotspotAnswer, HotspotContent } from "@/lib/questions/types";
 import {
   DIFFICULTY_LABELS,
   NCJMM_LABELS,
@@ -184,7 +186,10 @@ export function TestRunnerClient({
   /** The flagship NCLEX-style chrome: neutral, distraction-free and timed like a real appointment. */
   const isReadinessExam = initialTest.kind === "readiness" && !isCompleted;
   const current = items[idx]!;
-  const q = current.question;
+  const [lang, setLang] = useState<string>("");
+  const tr = lang ? current.question.translations?.[lang] : undefined;
+  const q = tr ? { ...current.question, stem: tr.stem, scenario: tr.scenario ?? current.question.scenario, content: tr.content } : current.question;
+  const langOptions = Object.entries(current.question.translations ?? {});
   const activeCase = q.caseStudyId ? cases[q.caseStudyId] : null;
   const isLocked = isCompleted || (initialTest.mode === "tutor" && current.submitted) || (initialTest.adaptive && current.submitted);
 
@@ -516,6 +521,19 @@ export function TestRunnerClient({
       {!hasContext && !initialTest.adaptive && (
         <div className="text-[15px] font-bold">
           Item {idx + 1} of {items.length}
+        </div>
+      )}
+      {langOptions.length > 0 && (
+        <div className="flex items-center justify-end gap-2 text-xs">
+          <label htmlFor="q-lang" className="font-semibold muted">Language</label>
+          <select id="q-lang" value={tr ? lang : ""} onChange={(e) => setLang(e.target.value)} className="rounded-md border border-border bg-surface px-2 py-1 text-xs">
+            <option value="">English</option>
+            {langOptions.map(([code, t]) => (
+              <option key={code} value={code}>
+                {t.language}
+              </option>
+            ))}
+          </select>
         </div>
       )}
       <div className="flex gap-3">
@@ -1349,7 +1367,7 @@ function QuestionTypeRenderer({
   const type = question.type;
 
   // 1. Single-best-answer MCQ & single-answer Trend
-  if (type === "mcq" || (type === "trend" && !(question.content as TrendContent).multi)) {
+  if (type === "mcq" || type === "true_false" || (type === "trend" && !(question.content as TrendContent).multi)) {
     const content = question.content as McqContent;
     const selected = response?.kind === "single" ? response.value : "";
     const correctId = (reveal?.answer as McqAnswer | TrendAnswer | undefined)?.correct;
@@ -1841,6 +1859,14 @@ function QuestionTypeRenderer({
   }
 
   // 9. Writing Task (IELTS, OET, PTE, TOEFL, GRE AWA, AP)
+  if (type === "hotspot") {
+    return <HotspotQuestion qid={question.id} content={question.content as HotspotContent} response={response} locked={locked} answer={reveal?.answer as HotspotAnswer | undefined} onChange={onChange} />;
+  }
+
+  if (type === "drag_drop") {
+    return <DragDropQuestion qid={question.id} content={question.content as DragDropContent} response={response} locked={locked} answer={reveal?.answer as DragDropAnswer | undefined} onChange={onChange} />;
+  }
+
   if (type === "writing") {
     const content = question.content as WritingContent;
     const text = response?.kind === "text" ? response.text : "";
@@ -2004,6 +2030,8 @@ function RationalePanel({
         return JSON.stringify(response.map);
       case "text":
         return `${response.text.trim().split(/\s+/).filter(Boolean).length} words submitted`;
+      case "points":
+        return `${response.points.length} click${response.points.length === 1 ? "" : "s"} on the image`;
     }
   };
 

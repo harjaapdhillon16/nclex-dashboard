@@ -22,7 +22,20 @@ export type CatState = {
   pretest?: number[];
   /** Why the exam ended. */
   stop?: "confidence" | "max-length" | "time" | "pool";
+  /** Admin-set opening difficulty order: one difficulty per standalone item, used before adaptive selection takes over. */
+  ramp?: string[];
+  /** Items queued ahead of the ramp (the opening case-study block). */
+  rampFrom?: number;
 };
+
+/** Difficulty levels in ascending order, as labelled in the admin. */
+export const DIFFICULTY_LEVELS = ["easy", "moderate", "difficult", "advanced", "challenge"] as const;
+
+/** Difficulty the admin's opening order asks for at the next pick, if any. */
+export function rampDifficulty(s: CatState): string | undefined {
+  if (!s.ramp?.length) return undefined;
+  return s.ramp[askedCount(s) - (s.rampFrom ?? 0)];
+}
 
 export const askedCount = (s: CatState) => s.asked ?? s.history.length;
 export const seenIds = (s: CatState) => s.seen ?? s.history.map((h) => h.qid);
@@ -31,8 +44,8 @@ export const nextIsPretest = (s: CatState) => Boolean(s.pretest?.includes(askedC
 
 const p = (theta: number, b: number) => 1 / (1 + Math.exp(-(theta - b)));
 
-export function initCat(min: number, max: number, passingStandard = 0, opts: { pretest?: number[] } = {}): CatState {
-  return { theta: 0, se: 99, passingStandard, min, max, history: [], categoryCounts: {}, done: false, asked: 0, seen: [], pretest: opts.pretest };
+export function initCat(min: number, max: number, passingStandard = 0, opts: { pretest?: number[]; ramp?: string[]; rampFrom?: number } = {}): CatState {
+  return { theta: 0, se: 99, passingStandard, min, max, history: [], categoryCounts: {}, done: false, asked: 0, seen: [], pretest: opts.pretest, ramp: opts.ramp, rampFrom: opts.rampFrom };
 }
 
 /** Random distinct pretest positions inside [from, to] (1-based item numbers). */
@@ -137,8 +150,12 @@ export function pickNext<T extends { id: number; difficulty: string; categoryId:
   weights: Record<string, number>,
 ): T | null {
   const used = new Set(seenIds(state));
-  const avail = pool.filter((q) => !used.has(q.id));
-  if (!avail.length) return null;
+  const unseen = pool.filter((q) => !used.has(q.id));
+  if (!unseen.length) return null;
+  // The admin's opening order (easy first, then harder) wins while it lasts; fall back to the whole pool if that level is empty.
+  const level = rampDifficulty(state);
+  const ramped = level ? unseen.filter((q) => q.difficulty === level) : [];
+  const avail = ramped.length ? ramped : unseen;
   const totalW = Object.values(weights).reduce((a, b) => a + b, 0) || 1;
   const n = askedCount(state) + 1;
   const deficit = (cat: string) => (weights[cat] ?? 0) / totalW * n - (state.categoryCounts[cat] ?? 0);

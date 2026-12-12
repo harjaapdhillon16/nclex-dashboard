@@ -84,6 +84,31 @@ export function validateQuestion(q: Partial<SeedQuestion>): string[] {
       case "numeric":
         if (typeof (a as NumericAnswer).value !== "number") errs.push("Numeric answer must be a number");
         break;
+      case "true_false": {
+        const k = (a as McqAnswer).correct;
+        if (k !== "true" && k !== "false") errs.push("True/false answer must be \"true\" or \"false\"");
+        break;
+      }
+      case "hotspot": {
+        const h = c as { imageUrl?: string; regions?: { id: string; x: number; y: number; w: number; h: number }[]; multi?: boolean };
+        const k = (a as { correct?: string[] }).correct ?? [];
+        if (!h.imageUrl) errs.push("Hotspot needs an image");
+        if (!h.regions?.length) errs.push("Hotspot needs at least one region");
+        if (h.regions?.some((r) => [r.x, r.y, r.w, r.h].some((n) => typeof n !== "number" || n < 0 || n > 100))) errs.push("Hotspot region sizes must be 0-100 (%)");
+        if (!k.length) errs.push("Mark at least one correct region");
+        if (k.some((x) => !ids(h.regions).has(x))) errs.push("Hotspot key references unknown region");
+        if (!h.multi && k.length > 1) errs.push("Single-click hotspot can only have one correct region (tick 'allow several clicks')");
+        break;
+      }
+      case "drag_drop": {
+        const d = c as { items?: { id: string }[]; groups?: { id: string }[] };
+        const m = (a as { map?: Record<string, string> }).map ?? {};
+        if ((d.items?.length ?? 0) < 2) errs.push("Drag and drop needs at least 2 items");
+        if ((d.groups?.length ?? 0) < 2) errs.push("Drag and drop needs at least 2 groups");
+        if (d.items?.some((i) => !m[i.id])) errs.push("Every item needs a correct group in the answer key");
+        if (Object.values(m).some((g) => !ids(d.groups).has(g))) errs.push("Answer key references an unknown group");
+        break;
+      }
     }
   } catch {
     errs.push("Formatting error in content/answer structure");

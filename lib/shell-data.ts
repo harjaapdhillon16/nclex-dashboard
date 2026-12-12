@@ -1,10 +1,12 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { enrollments, exams, medicalImages, notifications, studyMaterials, users } from "@/lib/db/schema";
+import { enrollments, exams, medicalImages, notifications, studyMaterials, taxonomy, users, examPapers } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { getAccess } from "@/lib/access";
 import type { ShellExam, ShellUser } from "@/components/app-shell";
+import { permissionsFor } from "@/lib/permissions";
+import { expireSubscriptionIfNeeded } from "@/lib/billing";
 
 export async function getShellData() {
   const user = await requireUser();
@@ -61,10 +63,26 @@ export async function getShellData() {
         .where(and(inArray(medicalImages.examId, examIds), eq(medicalImages.status, "published")))
         .groupBy(medicalImages.examId),
     ]);
+    const paperRows = await db.select({ examId: examPapers.examId }).from(examPapers).where(and(inArray(examPapers.examId, examIds), eq(examPapers.status, "published"))).groupBy(examPapers.examId);
+    const paperSet = new Set(paperRows.map((r) => r.examId));
     const sheetSet = new Set(sheets.filter((r) => r.n > 0).map((r) => r.examId));
     const imageSet = new Set(images.filter((r) => r.n > 0).map((r) => r.examId));
-    enrolledExams = enrolledExams.map((e) => ({ ...e, hasCheatSheets: sheetSet.has(e.id), hasImages: imageSet.has(e.id) }));
+    // Subjects for the sidebar dropdown: the same unit level the learning path uses (category, else section, else subject).
+    const unitRows = await db
+      .select({ id: taxonomy.id, examId: taxonomy.examId, name: taxonomy.name, kind: taxonomy.kind })
+      .from(taxonomy)
+      .where(and(inArray(taxonomy.examId, examIds), inArray(taxonomy.kind, ["category", "section", "subject"]), eq(taxonomy.status, "active")))
+      .orderBy(asc(taxonomy.displayOrder), asc(taxonomy.id));
+    const unitsFor = (examId: number) => {
+      const rows = unitRows.filter((r) => r.examId === examId);
+      const kind = (["category", "section", "subject"] as const).find((k) => rows.some((r) => r.kind === k));
+      return rows.filter((r) => r.kind === kind).map((r) => ({ id: r.id, name: r.name }));
+    };
+    enrolledExams = enrolledExams.map((e) => ({ ...e, hasCheatSheets: sheetSet.has(e.id), hasImages: imageSet.has(e.id), hasPapers: paperSet.has(e.id), units: unitsFor(e.id) }));
   }
+
+  // Paid plans drop back to free when their last subscription ends.
+  user.subscriptionStatus = await expireSubscriptionIfNeeded(user);
 
   // Expire the pass and create a single in-app notification the first time it lapses.
   if (user.role === "student" && user.subscriptionStatus === "trial" && user.trialEndsAt && user.trialEndsAt.getTime() <= Date.now()) {
@@ -93,6 +111,7 @@ export async function getShellData() {
     role: user.role,
     dailyGoal: user.dailyGoal,
     subscriptionStatus: user.subscriptionStatus,
+    adminModules: user.role === "student" ? undefined : Object.entries(await permissionsFor(user)).filter(([, a]) => a?.includes("view")).map(([m]) => m),
   };
   const access = await getAccess(user);
   const [unreadRow] = await db

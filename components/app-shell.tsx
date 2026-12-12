@@ -12,10 +12,15 @@ import {
   Bot,
   BookOpen,
   CalendarDays,
+  ChevronDown,
   CheckSquare,
   ClipboardCheck,
   ClipboardList,
   FileSpreadsheet,
+  MessageSquareQuote,
+  ShieldCheck,
+  Trash2,
+  History,
   FileText,
   FlaskConical,
   FolderTree,
@@ -35,17 +40,18 @@ import {
   Type,
   User,
   Users,
-  X,
-} from "lucide-react";
+  X, Wallet, BadgePercent, Ticket, Receipt, Languages, FileCheck2 } from "lucide-react";
 import { logoutAction } from "@/app/(auth)/actions";
 
 export type ShellUser = {
   id: string;
   name: string;
   email: string;
-  role: "student" | "admin" | "reviewer" | "instructor";
+  role: string;
   dailyGoal: number;
   subscriptionStatus: string;
+  /** Admin areas this staff member may open (from Roles & permissions). */
+  adminModules?: string[];
 };
 
 export type ShellAccess = {
@@ -67,7 +73,12 @@ export type ShellExam = {
   /** Whether this course has cheat sheets / a medical image library (controls the tool links). */
   hasCheatSheets?: boolean;
   hasImages?: boolean;
+  hasPapers?: boolean;
+  /** Learning-path units (subjects) shown in the sidebar "Subjects" dropdown. */
+  units?: { id: number; name: string }[];
 };
+
+type NavChild = { href: string; label: string };
 
 const TEXT_SCALES = [
   { label: "A", value: "100%" },
@@ -97,13 +108,15 @@ export function AppShell({
   const drawerRef = useRef<HTMLDialogElement>(null);
   const [scale, setScale] = useState("100%");
   const [isDark, setIsDark] = useState(false);
+  // Sidebar dropdowns the learner opened or closed by hand (otherwise the active one is open).
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   const currentExam =
     enrolledExams.find((e) => e.slug === activeExamSlug) ??
     enrolledExams.find((e) => pathname.includes(`/exam/${e.slug}`)) ??
     enrolledExams[0] ?? { id: 0, slug: "nclex-rn", name: "NCLEX-RN", shortName: "NCLEX-RN" };
 
-  const isStaff = user.role === "admin" || user.role === "reviewer" || user.role === "instructor";
+  const isStaff = user.role !== "student";
   const inAdmin = pathname.startsWith("/admin");
 
   useEffect(() => {
@@ -156,16 +169,24 @@ export function AppShell({
   const slug = currentExam.slug;
 
   // Grouped like a modern QBank: Home, then STUDY, REVIEW and RESOURCES.
-  type NavItem = { href: string; label: string; icon: typeof Activity };
+  type NavItem = { href: string; label: string; icon: typeof Activity; children?: NavChild[]; module?: string };
   const homeNav: NavItem = { href: `/exam/${slug}`, label: "Home", icon: Activity };
   const navGroups: { title: string; items: NavItem[] }[] = [
     {
       title: "Study",
       items: [
-        { href: `/exam/${slug}/learn`, label: "Subjects", icon: GraduationCap },
+        {
+          href: `/exam/${slug}/learn`,
+          label: "Subjects",
+          icon: GraduationCap,
+          children: currentExam.units?.length
+            ? [{ href: `/exam/${slug}/learn`, label: "All subjects" }, ...currentExam.units.map((u) => ({ href: `/exam/${slug}/learn/${u.id}`, label: u.name }))]
+            : undefined,
+        },
         ...(currentExam.hasCases ? [{ href: `/exam/${slug}/cases`, label: "Case studies", icon: FlaskConical }] : []),
         { href: `/exam/${slug}/create`, label: "Question bank", icon: PenLine },
         { href: `/exam/${slug}/assessments`, label: "Readiness exam", icon: ClipboardCheck },
+        ...(currentExam.hasPapers ? [{ href: `/exam/${slug}/papers`, label: "Exams", icon: FileCheck2 }] : []),
         ...(slug === "nclex-rn" ? [{ href: `/exam/${slug}/topics`, label: "Study book", icon: Library }] : []),
         { href: `/exam/${slug}/study`, label: "Lessons & videos", icon: BookOpen },
         ...(currentExam.hasCheatSheets ? [{ href: `/exam/${slug}/cheat-sheets`, label: "Cheat sheets", icon: FileText }] : []),
@@ -189,19 +210,160 @@ export function AppShell({
       ],
     },
   ];
-  const adminNav = [
-    { href: "/admin", label: "Overview", icon: ShieldAlert },
-    { href: "/admin/questions", label: "Questions", icon: CheckSquare },
-    { href: "/admin/content", label: "Lessons & cards", icon: BookOpen },
-    { href: "/admin/cases", label: "Case studies", icon: FlaskConical },
-    { href: "/admin/media", label: "Clinical images", icon: Images },
-    { href: "/admin/courses", label: "Courses", icon: GraduationCap },
-    { href: "/admin/taxonomy", label: "Subjects & topics", icon: FolderTree },
-    { href: "/admin/people", label: "People & access", icon: Users },
-    { href: "/admin/settings", label: "Settings", icon: Settings },
-    { href: "/admin/import-export", label: "Import & export", icon: FileSpreadsheet },
-    { href: "/admin/ai", label: "AI drafts", icon: Sparkles },
+  const adminNav: NavItem[] = [
+    { module: "dashboard", href: "/admin", label: "Overview", icon: ShieldAlert },
+    {
+      href: "/admin/questions",
+      module: "questions",
+      label: "Questions",
+      icon: CheckSquare,
+      children: [
+        { href: "/admin/questions", label: "Needs attention" },
+        { href: "/admin/questions?status=all", label: "All questions" },
+        { href: "/admin/questions?status=published", label: "Published" },
+        { href: "/admin/questions?status=draft", label: "Drafts" },
+        { href: "/admin/questions/new", label: "Add a question" },
+      ],
+    },
+    {
+      href: "/admin/content",
+      module: "lessons",
+      label: "Lessons & cards",
+      icon: BookOpen,
+      children: [
+        { href: "/admin/content#ai-generate", label: "Generate with AI" },
+        { href: "/admin/content#new-material", label: "Add a lesson or cheat sheet" },
+        { href: "/admin/content#materials", label: "All lessons & cheat sheets" },
+        { href: "/admin/content#flashcards", label: "Flashcards" },
+      ],
+    },
+    {
+      href: "/admin/cases",
+      module: "cases",
+      label: "Case studies",
+      icon: FlaskConical,
+      children: [
+        { href: "/admin/cases", label: "All case studies" },
+        { href: "/admin/cases#new-case", label: "Add a case study" },
+      ],
+    },
+    {
+      href: "/admin/library",
+      module: "media",
+      label: "Media",
+      icon: Images,
+      children: [
+        { href: "/admin/library", label: "Media library (uploads)" },
+        { href: "/admin/videos", label: "Video studio" },
+        { href: "/admin/media", label: "Clinical image gallery" },
+        { href: "/admin/media#new-image", label: "Add a clinical image" },
+      ],
+    },
+    { module: "exams", href: "/admin/courses", label: "Courses", icon: GraduationCap },
+    {
+      href: "/admin/taxonomy",
+      module: "taxonomy",
+      label: "Subjects & topics",
+      icon: FolderTree,
+      children: [
+        { href: "/admin/taxonomy", label: "Everything" },
+        { href: "/admin/taxonomy?kind=category", label: "Categories" },
+        { href: "/admin/taxonomy?kind=subject", label: "Subjects" },
+        { href: "/admin/taxonomy?kind=topic", label: "Topics" },
+      ],
+    },
+    { module: "people", href: "/admin/people", label: "People & access", icon: Users },
+    {
+      href: "/admin/settings",
+      module: "settings",
+      label: "Settings",
+      icon: Settings,
+      children: [
+        { href: "/admin/settings#access", label: "Free study pass" },
+        { href: "/admin/settings#readiness", label: "Readiness exam rules" },
+        { href: "/admin/settings#readiness-order", label: "Readiness question order" },
+        { href: "/admin/settings#instructions", label: "Exam instructions" },
+      ],
+    },
+    {
+      href: "/admin/finance",
+      module: "finance",
+      label: "Payments",
+      icon: Wallet,
+      children: [
+        { href: "/admin/finance", label: "Transactions" },
+        { href: "/admin/finance?tab=reports", label: "Reports" },
+        { href: "/admin/finance?tab=settings", label: "Razorpay & GST" },
+      ],
+    },
+    { module: "plans", href: "/admin/plans", label: "Plans", icon: BadgePercent },
+    { module: "plans", href: "/admin/coupons", label: "Coupons", icon: Ticket },
+    { module: "translations", href: "/admin/translations", label: "Translations", icon: Languages },
+    { module: "exams", href: "/admin/papers", label: "Exam builder", icon: ClipboardCheck },
+    { module: "dashboard", href: "/admin/analytics", label: "Analytics", icon: BarChart3 },
+    { module: "testimonials", href: "/admin/testimonials", label: "Testimonials", icon: MessageSquareQuote },
+    { module: "import", href: "/admin/import-export", label: "Import & export", icon: FileSpreadsheet },
+    { module: "ai", href: "/admin/ai", label: "AI drafts", icon: Sparkles },
+    { module: "roles", href: "/admin/roles", label: "Roles & permissions", icon: ShieldCheck },
+    { module: "trash", href: "/admin/trash", label: "Recycle bin", icon: Trash2 },
+    { module: "audit", href: "/admin/audit", label: "Audit log", icon: History },
   ];
+
+  /** One sidebar entry; entries with children become a dropdown (open when active or opened by hand). */
+  const renderNavItem = (item: NavItem, active: boolean, onNavigate?: () => void, compact = false) => {
+    const Icon = item.icon;
+    const rowCls = `flex items-center gap-3 rounded-xl px-3 ${compact ? "py-2" : "py-2.5"} text-sm font-medium transition ${
+      active ? "bg-white/15 text-white" : "text-sidebar-fg/85 hover:bg-white/10 hover:text-white"
+    }`;
+    if (!item.children?.length) {
+      return (
+        <Link key={item.href} href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={rowCls}>
+          <Icon className="h-4 w-4 shrink-0" />
+          {item.label}
+        </Link>
+      );
+    }
+    const open = openGroups[item.href] ?? active;
+    return (
+      <div key={item.href}>
+        <div className={`${rowCls} pr-1.5`}>
+          <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-3">
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setOpenGroups((g) => ({ ...g, [item.href]: !open }))}
+            aria-expanded={open}
+            aria-label={`${open ? "Hide" : "Show"} ${item.label} options`}
+            className="rounded-lg p-1 text-sidebar-fg/70 hover:bg-white/10 hover:text-white"
+          >
+            <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+          </button>
+        </div>
+        {open && (
+          <ul className="mb-1 ml-5 mt-0.5 space-y-0.5 border-l border-white/10 pl-3">
+            {item.children.map((c) => {
+              const childActive = !/[?#]/.test(c.href) && pathname === c.href;
+              return (
+                <li key={c.href + c.label}>
+                  <Link
+                    href={c.href}
+                    onClick={onNavigate}
+                    className={`block truncate rounded-lg px-2.5 py-1.5 text-[0.82rem] transition ${
+                      childActive ? "bg-white/10 font-semibold text-white" : "text-sidebar-fg/75 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    {c.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  };
 
   const renderSidebarContent = (onNavigate?: () => void) => (
     <div className="flex h-full flex-col justify-between text-sidebar-fg">
@@ -231,23 +393,7 @@ export function AppShell({
               Back to learning
             </Link>
             <nav aria-label="Administration" className="space-y-1">
-              {adminNav.map((item) => {
-                const Icon = item.icon;
-                const active = item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={onNavigate}
-                    className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                      active ? "bg-white/15 text-white" : "text-sidebar-fg/85 hover:bg-white/10 hover:text-white"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    {item.label}
-                  </Link>
-                );
-              })}
+              {adminNav.filter((item) => !item.module || !user.adminModules || user.adminModules.includes(item.module)).map((item) => renderNavItem(item, item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href), onNavigate))}
             </nav>
           </>
         ) : (
@@ -296,24 +442,9 @@ export function AppShell({
                       {group.title}
                     </div>
                   )}
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    const active = item.href === `/exam/${slug}` ? pathname === item.href : pathname.startsWith(item.href);
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        onClick={onNavigate}
-                        aria-current={active ? "page" : undefined}
-                        className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                          active ? "bg-white/15 text-white" : "text-sidebar-fg/85 hover:bg-white/10 hover:text-white"
-                        }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        {item.label}
-                      </Link>
-                    );
-                  })}
+                  {group.items.map((item) =>
+                    renderNavItem(item, item.href === `/exam/${slug}` ? pathname === item.href : pathname.startsWith(item.href), onNavigate, true),
+                  )}
                 </div>
               ))}
             </nav>
@@ -345,6 +476,16 @@ export function AppShell({
           >
             <span>Free plan</span>
             <span className="text-accent">Upgrade</span>
+          </Link>
+        )}
+        {!inAdmin && (
+          <Link
+            href="/billing"
+            onClick={onNavigate}
+            className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-sidebar-fg/80 hover:bg-white/10 hover:text-white"
+          >
+            <Receipt className="h-3.5 w-3.5" />
+            Billing & invoices
           </Link>
         )}
         {isStaff && !inAdmin && (
@@ -467,7 +608,7 @@ export function AppShell({
           <div className="no-print border-b border-border bg-surface-muted px-4 py-2 text-xs sm:px-6">
             <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
               <p className="muted">
-                Your free pass has ended. Lessons, cheat sheets and {access.questionLimit} practice questions a day stay free.
+                Your free pass has ended. Lessons, cheat sheets, 3 CAT Readiness Exams and {access.questionLimit} practice questions a day stay free.
               </p>
               <Link href="/plans" className="inline-flex shrink-0 items-center gap-1 font-semibold text-accent hover:underline">
                 Unlock timed exams <ArrowRight className="h-3 w-3" />

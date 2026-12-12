@@ -1,17 +1,19 @@
 import Link from "next/link";
+import { can, requirePermission } from "@/lib/permissions";
+import { SubscriptionsPanel } from "@/components/admin/subscriptions-panel";
 import { notFound } from "next/navigation";
 import { desc, eq, sql } from "drizzle-orm";
 import { ArrowLeft, CalendarClock, UserRound } from "lucide-react";
 import { db } from "@/lib/db";
 import { enrollments, exams, results, tests, users } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
 import { nowMs } from "@/lib/time";
 
 export const metadata = { title: "Candidate profile · Admin" };
 
 export default async function AdminPersonPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await requireUser(["admin", "reviewer", "instructor"]);
+  const viewer = await requirePermission("people", "view");
+  const [canEditPeople, canSeeFinance] = await Promise.all([can(viewer, "people", "edit"), can(viewer, "finance", "view")]);
   const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   if (!user) notFound();
 
@@ -102,6 +104,7 @@ export default async function AdminPersonPage({ params }: { params: Promise<{ id
         </div>
         {testRows.length === 0 && <p className="p-5 text-xs muted">No tests yet.</p>}
       </section>
+      <SubscriptionsPanel userId={user.id} canEdit={canEditPeople} canSeeFinance={canSeeFinance} />
     </div>
   );
 }

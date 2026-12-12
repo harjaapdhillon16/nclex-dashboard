@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { asc } from "drizzle-orm";
+import { can, requirePermission } from "@/lib/permissions";
+import { asc, ne } from "drizzle-orm";
 import { PlusCircle, Save, Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
 import { examCategories, exams } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
 import { createOrUpdateExamCourseAction } from "../actions";
 import { deleteExamAction, saveExamAction } from "../content-actions";
 
@@ -13,13 +13,13 @@ export default async function CoursesPage({
   searchParams: Promise<{ saved?: string; deleted?: string; error?: string }>;
 }) {
   const sp = await searchParams;
-  const staff = await requireUser(["admin", "reviewer"]);
+  const staff = await requirePermission("exams", "view");
   const [categories, allExams] = await Promise.all([
     db.select().from(examCategories).orderBy(asc(examCategories.displayOrder)),
-    db.select().from(exams).orderBy(asc(exams.displayOrder)),
+    db.select().from(exams).where(ne(exams.status, "trashed")).orderBy(asc(exams.displayOrder)),
   ]);
   const catById = new Map(categories.map((c) => [c.id, c.name]));
-  const canEdit = staff.role === "admin";
+  const canEdit = await can(staff, "exams", "edit");
 
   return (
     <div className="space-y-6">

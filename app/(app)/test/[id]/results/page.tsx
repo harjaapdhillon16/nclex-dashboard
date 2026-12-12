@@ -15,7 +15,7 @@ import {
 import { db } from "@/lib/db";
 import { exams, questions, results, testAnswers, tests } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
-import { finishTest, taxonomyNames } from "@/lib/tests";
+import { finishTest, resultsHidden, taxonomyNames, type TestConfig } from "@/lib/tests";
 import { ASSESSMENT_DISCLAIMER, ASSESSMENT_KINDS, assessmentHistory, preparationLevel } from "@/lib/assessments";
 import type { Bucket, Estimate } from "@/lib/scoring";
 import { NCJMM_LABELS, QUESTION_TYPE_LABELS, type NcjmmStep, type QuestionType } from "@/lib/questions/types";
@@ -23,6 +23,7 @@ import { startCustomTestAction } from "../../../actions";
 import { ResultsReviewClient } from "./results-client";
 import { CatReport } from "@/components/cat-report";
 import type { CatState } from "@/lib/adaptive";
+import { withPinnedVersions } from "@/lib/question-pins";
 
 export default async function TestResultsPage({
   params,
@@ -48,15 +49,32 @@ export default async function TestResultsPage({
   const [res] = await db.select().from(results).where(eq(results.testId, test.id)).limit(1);
   if (!res) notFound();
 
+  const tcfg = test.config as TestConfig;
+  if (resultsHidden(tcfg)) {
+    const [ex] = await db.select({ slug: exams.slug }).from(exams).where(eq(exams.id, test.examId)).limit(1);
+    return (
+      <div className="mx-auto max-w-xl space-y-4 py-10 text-center">
+        <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
+        <h1 className="text-2xl font-bold">Exam submitted</h1>
+        <p className="text-sm muted">
+          Your answers to <strong>{test.name}</strong> are saved.{" "}
+          {tcfg.showResults === "never" ? "Your instructor will share the results." : `Results will be available after the exam closes on ${tcfg.closesAt ? new Date(tcfg.closesAt).toLocaleString() : "the closing date"}.`}
+        </p>
+        <Link href={`/exam/${ex?.slug ?? ""}/papers`} className="btn btn-primary btn-sm">Back to exams</Link>
+      </div>
+    );
+  }
+
   const [exam] = await db.select().from(exams).where(eq(exams.id, test.examId)).limit(1);
   const answers = await db
     .select()
     .from(testAnswers)
     .where(eq(testAnswers.testId, test.id))
     .orderBy(asc(testAnswers.position));
-  const qs = test.questionIds.length
-    ? await db.select().from(questions).where(inArray(questions.id, test.questionIds))
-    : [];
+  const qs = await withPinnedVersions(
+    test.questionIds.length ? await db.select().from(questions).where(inArray(questions.id, test.questionIds)) : [],
+    answers,
+  );
   const qmap = new Map(qs.map((q) => [q.id, q]));
   const taxNames = await taxonomyNames(exam.id);
 

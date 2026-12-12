@@ -19,6 +19,9 @@ export const QUESTION_TYPES = [
   "numeric", // calculation / dosage / quantitative numeric entry
   "writing", // essay / letter / analytical writing — rubric or AI feedback
   "speaking", // speaking prompt — transcript/recording, rubric or AI feedback
+  "true_false", // true / false statement
+  "hotspot", // click the correct area of an image
+  "drag_drop", // drag items into the right groups
 ] as const;
 export type QuestionType = (typeof QUESTION_TYPES)[number];
 
@@ -35,6 +38,9 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   numeric: "Calculation / numeric entry",
   writing: "Writing task",
   speaking: "Speaking task",
+  true_false: "True / false",
+  hotspot: "Hotspot (click on image)",
+  drag_drop: "Drag and drop into groups",
 };
 
 export const DIFFICULTIES = ["easy", "moderate", "difficult", "advanced", "challenge"] as const;
@@ -88,6 +94,10 @@ export type ClozeContent = { template: string; blanks: Record<string, Option[]> 
 export type TrendContent = { options: Option[]; multi?: boolean };
 export type NumericContent = { unit?: string; decimals?: number };
 export type WritingContent = { prompt: string; minWords?: number; maxWords?: number; taskLabel?: string; rubric?: string[] };
+/** Regions are percentages of the image (0-100). Some regions are distractors; the key lists the correct ones. */
+export type HotspotRegion = { id: string; x: number; y: number; w: number; h: number; label?: string };
+export type HotspotContent = { imageUrl: string; alt?: string; regions: HotspotRegion[]; multi?: boolean; instruction?: string };
+export type DragDropContent = { items: Option[]; groups: Option[]; instruction?: string };
 export type SpeakingContent = { prompt: string; prepSeconds?: number; speakSeconds?: number; cueCard?: string[]; rubric?: string[] };
 
 export type QuestionContent =
@@ -101,7 +111,9 @@ export type QuestionContent =
   | TrendContent
   | NumericContent
   | WritingContent
-  | SpeakingContent;
+  | SpeakingContent
+  | HotspotContent
+  | DragDropContent;
 
 /* ---------- answer key shapes (server only) ---------- */
 export type McqAnswer = { correct: string };
@@ -115,6 +127,8 @@ export type TrendAnswer = { correct: string | string[] };
 export type NumericAnswer = { value: number; tolerance?: number };
 export type WritingAnswer = { sample?: string };
 export type SpeakingAnswer = { sample?: string };
+export type HotspotAnswer = { correct: string[] };
+export type DragDropAnswer = { map: Record<string, string> };
 
 export type QuestionAnswer =
   | McqAnswer
@@ -127,7 +141,9 @@ export type QuestionAnswer =
   | TrendAnswer
   | NumericAnswer
   | WritingAnswer
-  | SpeakingAnswer;
+  | SpeakingAnswer
+  | HotspotAnswer
+  | DragDropAnswer;
 
 /* ---------- student response shapes ---------- */
 export type QuestionResponse =
@@ -138,7 +154,8 @@ export type QuestionResponse =
   | { kind: "bowtie"; condition?: string; actions: string[]; parameters: string[] }
   | { kind: "cloze"; blanks: Record<string, string> }
   | { kind: "numeric"; value: string }
-  | { kind: "text"; text: string };
+  | { kind: "text"; text: string }
+  | { kind: "points"; points: { x: number; y: number; region: string | null }[] };
 
 /* ---------- clinical / scenario data ---------- */
 export type LabValue = { name: string; value: string; unit?: string; range?: string; flag?: "H" | "L" | "C" };

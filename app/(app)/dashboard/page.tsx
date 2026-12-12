@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { enrollments, examCategories, exams, questions, studyMaterials } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { enrollExamAction } from "../actions";
+import { PASTEL, PASTEL_ORDER, solidFor } from "@/lib/pastel";
 
 /** Below this many questions (or with no lessons) a course is shown as "early access". */
 const EARLY_ACCESS_QUESTIONS = 50;
@@ -46,11 +47,14 @@ export default async function DashboardPage() {
   const myExams = allExams.filter((e) => enrolledSet.has(e.id));
   const isEarly = (examId: number) => (qByExam.get(examId) ?? 0) < EARLY_ACCESS_QUESTIONS || !(lessonsByExam.get(examId) ?? 0);
   const firstName = user.name.split(" ")[0];
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
   return (
     <div className="space-y-8">
       <header className="space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Hi {firstName}</h1>
+        <div className="text-xs font-semibold uppercase tracking-wider muted">Dashboard</div>
+        <h1 className="text-2xl font-extrabold tracking-tight sm:text-[32px]">{greeting}, {firstName}</h1>
         <p className="text-sm muted max-w-2xl">
           {myExams.length > 0
             ? "Pick up where you left off. Each course has its own learning path, practice questions and mock exams."
@@ -63,7 +67,7 @@ export default async function DashboardPage() {
         <section className="space-y-3">
           <h2 className="text-lg font-bold">My courses</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {myExams.map((exam) => {
+            {myExams.map((exam, idx) => {
               const total = qByExam.get(exam.id) ?? 0;
               const prog = progressByExam.get(exam.id);
               const answered = Number(prog?.answered ?? 0);
@@ -72,7 +76,7 @@ export default async function DashboardPage() {
               const done = total ? Math.min(100, Math.round((answered / total) * 100)) : 0;
               const started = answered > 0;
               return (
-                <div key={exam.id} className="panel panel-pad flex flex-col gap-4">
+                <div key={exam.id} className={`flex flex-col gap-4 rounded-2xl p-5 sm:p-6 ${PASTEL[PASTEL_ORDER[idx % PASTEL_ORDER.length]]}`}>
                   <div className="space-y-1">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="text-lg font-bold leading-snug">{exam.name}</h3>
@@ -82,21 +86,21 @@ export default async function DashboardPage() {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs muted line-clamp-2">{exam.description}</p>
+                    <p className="line-clamp-2 text-[13px] opacity-75">{exam.description}</p>
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                      <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(done, started ? 4 : 0)}%` }} />
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-white/70 dark:bg-white/10">
+                      <div className="h-full rounded-full bg-[#1f1d2e] dark:bg-white" style={{ width: `${Math.max(done, started ? 4 : 0)}%` }} />
                     </div>
-                    <p className="text-xs muted">
+                    <p className="text-xs opacity-75">
                       {started
                         ? `${answered} of ${total} questions answered · ${attempts ? Math.round((correct / attempts) * 100) : 0}% correct`
                         : `Not started · ${total} questions, ${lessonsByExam.get(exam.id) ?? 0} lessons`}
                     </p>
                   </div>
 
-                  <Link href={`/exam/${exam.slug}`} className="btn btn-primary btn-sm mt-auto">
+                  <Link href={`/exam/${exam.slug}`} className="btn btn-sm mt-auto border-0 bg-[#1f1d2e] text-white hover:bg-[#2d2a44] dark:bg-white dark:text-[#1f1d2e]">
                     {started ? "Continue" : "Start learning"}
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
@@ -124,9 +128,12 @@ export default async function DashboardPage() {
                 open={myExams.length === 0 && i === 0}
                 className="panel group overflow-hidden"
               >
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 select-none hover:bg-muted/40">
-                  <div>
-                    <div className="font-bold">{cat.name}</div>
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 select-none hover:bg-muted/40">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-base font-bold text-white" style={{ background: solidFor(i) }}>
+                    {cat.name.charAt(0)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[15px] font-semibold">{cat.name}</div>
                     <div className="text-xs muted">
                       {catExams.length} exam{catExams.length === 1 ? "" : "s"}
                       {" · "}

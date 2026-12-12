@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { can, requirePermission } from "@/lib/permissions";
+import { RowTools } from "@/components/admin/row-tools";
 import { and, asc, eq, ilike, sql, type SQL } from "drizzle-orm";
 import { FolderTree, PlusCircle, Save, Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
 import { exams, taxonomy } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
 import { saveTaxonomyAction } from "../content-actions";
 
 export const metadata = { title: "Subjects & topics · Admin" };
@@ -16,7 +17,7 @@ export default async function AdminTaxonomyPage({
   searchParams: Promise<{ exam?: string; kind?: string; q?: string; saved?: string; error?: string }>;
 }) {
   const sp = await searchParams;
-  const staff = await requireUser(["admin", "reviewer"]);
+  const staff = await requirePermission("taxonomy", "view");
   const allExams = await db.select().from(exams).orderBy(asc(exams.displayOrder));
   const selected = allExams.find((e) => e.slug === sp.exam) ?? allExams[0];
   const kind = sp.kind && KINDS.includes(sp.kind as (typeof KINDS)[number]) ? sp.kind : "";
@@ -38,7 +39,8 @@ export default async function AdminTaxonomyPage({
   ]);
   const byId = new Map(allNodes.map((n) => [n.id, n]));
   const countMap = new Map(counts.map((c) => [c.kind, Number(c.n)]));
-  const canDelete = staff.role === "admin";
+  const canDelete = await can(staff, "taxonomy", "delete");
+  const [canAdd, canEdit] = await Promise.all([can(staff, "taxonomy", "add"), can(staff, "taxonomy", "edit")]);
   const href = (patch: Record<string, string>) => {
     const p = new URLSearchParams();
     p.set("exam", selected?.slug ?? "nclex-rn");
@@ -122,7 +124,7 @@ export default async function AdminTaxonomyPage({
               <details key={n.id} className="panel overflow-hidden">
                 <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3 text-xs hover:bg-muted/40">
                   <span className="chip font-mono text-[10px] uppercase">{n.kind}</span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-semibold">{n.name}</span>
+                  <span className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug">{n.name}</span>
                   <span className="text-[10px] muted">{parent ? `in ${parent.name}` : "root"}</span>
                   {n.weight != null && <span className="chip text-[10px]">{n.weight}%</span>}
                   <span className={`chip text-[10px] ${n.status === "active" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-amber-500/15 text-amber-700"}`}>{n.status}</span>
@@ -139,11 +141,12 @@ export default async function AdminTaxonomyPage({
                     <div><label className="label text-xs">Status</label><select name="status" defaultValue={n.status} className="field text-sm"><option value="active">active</option><option value="archived">archived</option></select></div>
                     <div className="flex items-end lg:col-span-5"><button type="submit" className="btn btn-primary btn-sm"><Save className="h-3.5 w-3.5" /> Save node</button></div>
                   </form>
+                  <RowTools kind="taxonomy" id={n.id} status={n.status} back={`/admin/taxonomy?exam=${n.examId}`} canAdd={canAdd} canEdit={canEdit} reorder />
                   {canDelete && (
-                    <form action={saveTaxonomyAction} className="mt-3 border-t border-border pt-3">
+                    <form action={saveTaxonomyAction} className="mt-2">
                       <input type="hidden" name="mode" value="delete" />
                       <input type="hidden" name="id" value={n.id} />
-                      <button type="submit" className="btn btn-secondary btn-sm text-rose-600"><Trash2 className="h-3.5 w-3.5" /> Delete leaf node</button>
+                      <button type="submit" className="btn btn-secondary btn-sm text-rose-600"><Trash2 className="h-3.5 w-3.5" /> Move to recycle bin</button>
                     </form>
                   )}
                 </div>

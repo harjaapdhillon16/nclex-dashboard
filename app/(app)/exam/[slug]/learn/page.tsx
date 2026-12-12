@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { ArrowRight, BookOpen, CheckCircle2, Info, Layers, PenLine } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, Info, Layers, PenLine, Trophy } from "lucide-react";
+import { solidFor } from "@/lib/pastel";
 import { db } from "@/lib/db";
 import { exams } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
@@ -74,75 +75,98 @@ export default async function LearnPage({ params }: { params: Promise<{ slug: st
       )}
 
       {/* Units */}
-      <section className="space-y-3">
-        <div className="flex items-end justify-between gap-3">
-          <h2 className="text-lg font-bold">
-            Units{" "}
-            <span className="text-sm font-normal muted">
-              ({totals.unitsStrong} of {units.length} strong)
+      <section className="space-y-4">
+        <div className="flex flex-col gap-3 rounded-2xl bg-[#1f1d2e] p-5 text-white sm:flex-row sm:items-center sm:justify-between dark:ring-1 dark:ring-white/10">
+          <div className="flex items-center gap-3">
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-white/10">
+              <Trophy className="h-5 w-5 text-amber-300" />
             </span>
-          </h2>
+            <div>
+              <h2 className="text-lg font-bold">Units</h2>
+              <p className="text-sm text-white/70">
+                <span className="font-bold text-white">{totals.unitsStrong}</span> of {units.length} strong · reach 75% correct to master a unit
+              </p>
+            </div>
+          </div>
+          <div className="w-full sm:w-64">
+            <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-white/10">
+              {(Object.keys(STAGE_LABEL) as UnitStage[]).map((st) => {
+                const n = units.filter((u) => u.stage === st).length;
+                const colour = ({ strong: "#10b981", in_progress: "#f59e0b", needs_work: "#f43f5e", not_started: "transparent" } as const)[st];
+                return n ? <div key={st} style={{ width: `${(n / Math.max(1, units.length)) * 100}%`, background: colour }} title={`${STAGE_LABEL[st]}: ${n}`} /> : null;
+              })}
+            </div>
+            <div className="mt-1.5 flex justify-between text-[11px] text-white/60">
+              {(Object.keys(STAGE_LABEL) as UnitStage[]).map((st) => (
+                <span key={st}>
+                  {STAGE_LABEL[st]} {units.filter((u) => u.stage === st).length}
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
 
-        <ol className="space-y-3">
+        <ol className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {units.map((u, i) => {
             const covered = u.questionTotal ? Math.min(100, Math.round((u.answered / u.questionTotal) * 100)) : 0;
+            const colour = solidFor(i);
+            const acc = u.accuracy == null ? null : pct(u.accuracy);
+            const r = 22;
+            const c = 2 * Math.PI * r;
             return (
               <li key={u.id}>
                 <Link
                   href={`/exam/${exam.slug}/learn/${u.id}`}
-                  className="panel panel-pad flex flex-col gap-3 transition hover:border-accent/50 sm:flex-row sm:items-center"
+                  className="panel group relative flex h-full flex-col gap-3 overflow-hidden p-4 pl-5 transition hover:-translate-y-0.5 hover:shadow-md"
                 >
-                  <div className="flex items-start gap-3 sm:w-[44%]">
-                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-sm font-bold">
-                      {u.stage === "strong" ? <CheckCircle2 className="h-5 w-5 text-emerald-600" /> : i + 1}
+                  <span className="absolute inset-y-0 left-0 w-1.5" style={{ background: colour }} />
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-base font-bold text-white shadow-sm" style={{ background: colour }}>
+                      {u.stage === "strong" ? <CheckCircle2 className="h-5 w-5" /> : i + 1}
                     </span>
-                    <div className="min-w-0">
-                      <h3 className="font-bold leading-snug">{u.name}</h3>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-[15px] font-bold leading-snug">{u.name}</h3>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <span
-                          title={STAGE_RULES[u.stage]}
-                          className={`chip border text-[11px] font-semibold ${STAGE_STYLE[u.stage]}`}
-                        >
+                        <span title={STAGE_RULES[u.stage]} className={`chip border text-[11px] font-semibold ${STAGE_STYLE[u.stage]}`}>
                           {STAGE_LABEL[u.stage]}
                         </span>
-                        {u.weight != null && (
-                          <span className="text-[11px] muted">{u.weight}% of the real exam</span>
-                        )}
+                        {u.weight != null && <span className="text-[11px] muted">{u.weight}% of the real exam</span>}
                       </div>
                     </div>
+                    {/* Accuracy ring */}
+                    <div className="relative h-14 w-14 shrink-0" title="Correct answers in this unit">
+                      <svg viewBox="0 0 56 56" className="h-full w-full -rotate-90">
+                        <circle cx="28" cy="28" r={r} fill="none" strokeWidth="6" className="stroke-muted" />
+                        {acc != null && <circle cx="28" cy="28" r={r} fill="none" strokeWidth="6" strokeLinecap="round" stroke={acc >= 75 ? "#10b981" : acc >= 60 ? "#f59e0b" : "#f43f5e"} strokeDasharray={`${(acc / 100) * c} ${c}`} />}
+                      </svg>
+                      <span className="absolute inset-0 grid place-items-center text-[11px] font-bold tabular-nums">{acc == null ? "–" : `${acc}%`}</span>
+                    </div>
                   </div>
 
-                  <div className="flex-1 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="muted">
+                  <div>
+                    <div className="mb-1 flex justify-between text-xs muted">
+                      <span>
                         {u.answered} of {u.questionTotal} questions answered
-                        {u.accuracy != null && ` · ${pct(u.accuracy)}% correct`}
                       </span>
+                      <span className="font-semibold tabular-nums">{covered}%</span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-accent"
-                        style={{ width: `${Math.max(covered, u.answered > 0 ? 4 : 0)}%` }}
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] muted">
-                      <span>
-                        <BookOpen className="mr-1 inline h-3 w-3" />
-                        {u.lessons.length} lesson{u.lessons.length === 1 ? "" : "s"}
-                      </span>
-                      <span>
-                        <Layers className="mr-1 inline h-3 w-3" />
-                        {u.cardTotal} flashcard{u.cardTotal === 1 ? "" : "s"}
-                      </span>
-                      <span>
-                        <PenLine className="mr-1 inline h-3 w-3" />
-                        {u.questionTotal} question{u.questionTotal === 1 ? "" : "s"}
-                      </span>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                      <div className="h-full rounded-full" style={{ width: `${Math.max(covered, u.answered > 0 ? 3 : 0)}%`, background: colour }} />
                     </div>
                   </div>
 
-                  <ArrowRight className="hidden h-4 w-4 shrink-0 muted sm:block" />
+                  <div className="mt-auto flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
+                      <BookOpen className="h-3.5 w-3.5" /> {u.lessons.length} lesson{u.lessons.length === 1 ? "" : "s"}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
+                      <Layers className="h-3.5 w-3.5" /> {u.cardTotal} card{u.cardTotal === 1 ? "" : "s"}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
+                      <PenLine className="h-3.5 w-3.5" /> {u.questionTotal} questions
+                    </span>
+                    <ArrowRight className="ml-auto h-4 w-4 muted transition group-hover:translate-x-0.5 group-hover:text-accent" />
+                  </div>
                 </Link>
               </li>
             );

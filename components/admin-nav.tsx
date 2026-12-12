@@ -6,6 +6,7 @@ import {
   BookOpen,
   CheckSquare,
   FileSpreadsheet,
+  MessageSquareQuote,
   FlaskConical,
   FolderTree,
   GraduationCap,
@@ -21,20 +22,22 @@ const ADMIN_NAV = [
   { href: "/admin/questions", label: "Questions", icon: CheckSquare },
   { href: "/admin/content", label: "Lessons & cards", icon: BookOpen },
   { href: "/admin/cases", label: "Case studies", icon: FlaskConical },
+  { href: "/admin/library", label: "Media library", icon: Images },
   { href: "/admin/media", label: "Clinical images", icon: Images },
   { href: "/admin/courses", label: "Courses", icon: GraduationCap },
   { href: "/admin/taxonomy", label: "Subjects & topics", icon: FolderTree },
   { href: "/admin/people", label: "People & access", icon: Users },
   { href: "/admin/settings", label: "Settings", icon: Settings },
-  { href: "/admin/import-export", label: "Import & export", icon: FileSpreadsheet },
+  { href: "/admin/testimonials", label: "Testimonials", icon: MessageSquareQuote },
+    { href: "/admin/import-export", label: "Import & export", icon: FileSpreadsheet },
   { href: "/admin/ai", label: "AI drafts", icon: Sparkles },
 ];
 
 export function AdminNav() {
   const pathname = usePathname();
   return (
-    <div className="no-print -mx-4 border-b border-border bg-surface/70 px-4 py-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-      <div className="flex gap-1 overflow-x-auto pb-1">
+    <div className="no-print -mx-4 border-b lg:hidden border-border bg-surface/70 px-4 py-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+      <nav aria-label="Admin sections" className="flex flex-wrap gap-1">
         {ADMIN_NAV.map((item) => {
           const active = item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
           const Icon = item.icon;
@@ -52,7 +55,7 @@ export function AdminNav() {
             </Link>
           );
         })}
-      </div>
+      </nav>
     </div>
   );
 }

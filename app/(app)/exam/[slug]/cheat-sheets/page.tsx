@@ -36,10 +36,8 @@ export default async function CheatSheetsPage({ params }: { params: Promise<{ sl
   return (
     <div className="space-y-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Cheat sheets</h1>
-        <p className="max-w-2xl text-sm muted">
-          One-page, high-yield summaries for fast revision: tables, mnemonics and the nursing priorities that come up again and again. Print any sheet or save it as a PDF.
-        </p>
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{exam.shortName} Cheat Sheets</h1>
+        <p className="max-w-2xl text-base muted">Each topic on one page. Download any sheet as a PDF.</p>
       </header>
       {sheets.length === 0 ? (
         <div className="panel panel-pad text-sm muted">There are no cheat sheets for {exam.shortName} yet.</div>

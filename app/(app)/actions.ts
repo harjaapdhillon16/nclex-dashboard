@@ -2,19 +2,21 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   enrollments,
   exams,
   flashcardProgress,
   notifications,
+  tests,
   users,
   type TestKind,
 } from "@/lib/db/schema";
 import { hashPassword, requireUser, verifyPassword } from "@/lib/auth";
 import { createTest, type TestConfig } from "@/lib/tests";
 import { audit } from "@/lib/security";
+import { CAT_EXAM_COUNT, isFreeCatExam } from "@/lib/cat-exams";
 import { getAccess, PREMIUM_TEST_KINDS, questionsAnsweredToday } from "@/lib/access";
 
 export async function enrollExamAction(formData: FormData) {
@@ -56,11 +58,13 @@ export async function startCustomTestAction(formData: FormData) {
   const timeLimitMin = timeLimitRaw && String(timeLimitRaw).trim() !== "" ? Number(timeLimitRaw) : null;
 
   const access = await getAccess(user);
-  if (PREMIUM_TEST_KINDS.has(kind) && !access.hasFullAccess) {
+  // CAT Readiness Exams 1-3 are free for everyone and are not counted against the daily allowance.
+  const freeCat = kind === "readiness" && isFreeCatExam(Number(formData.get("catExam")));
+  if (PREMIUM_TEST_KINDS.has(kind) && !access.hasFullAccess && !freeCat) {
     redirect(`/plans?locked=${encodeURIComponent(kind)}`);
   }
   let count = requestedCount;
-  if (!access.hasFullAccess && access.questionLimit != null) {
+  if (!access.hasFullAccess && access.questionLimit != null && !freeCat) {
     const used = await questionsAnsweredToday(user.id);
     const remaining = Math.max(0, access.questionLimit - used);
     if (remaining === 0) redirect("/plans?limit=1");
@@ -95,10 +99,18 @@ export async function startCustomTestAction(formData: FormData) {
     adaptive: formData.get("adaptive") === "on" || formData.get("adaptive") === "true",
     caseStudyId: formData.get("caseStudyId") ? Number(formData.get("caseStudyId")) : undefined,
     perSubject: formData.get("perSubject") === "on" || formData.get("perSubject") === "true",
+    catExam: kind === "readiness" && Number(formData.get("catExam")) >= 1 && Number(formData.get("catExam")) <= CAT_EXAM_COUNT ? Number(formData.get("catExam")) : undefined,
     readinessSet: kind === "readiness" && Number(formData.get("readinessSet")) >= 1 && Number(formData.get("readinessSet")) <= 6 ? Number(formData.get("readinessSet")) : undefined,
   };
 
   const customName = String(formData.get("name") ?? "").trim() || undefined;
+  if (cfg.catExam && cfg.adaptive) {
+    // Restarting a CAT Readiness Exam replaces any unfinished attempt of the same exam.
+    await db
+      .update(tests)
+      .set({ status: "abandoned" })
+      .where(and(eq(tests.userId, user.id), eq(tests.examId, exam.id), eq(tests.kind, "readiness"), eq(tests.status, "in_progress"), sql`${tests.config}->>'catExam' = ${String(cfg.catExam)}`));
+  }
   let created = await createTest(user.id, exam, kind, cfg, customName);
   // A filtered pool (e.g. "unused") can run dry. First retry the SAME unit/topic filters against the
   // full pool so "practice this unit" never silently turns into a test on a different unit.

@@ -10,6 +10,8 @@ type Report = {
   duplicates: number;
   invalid: { index: number; reason: string }[];
   error?: string;
+  dryRun?: boolean;
+  types?: Record<string, number>;
 };
 
 export function ImportForm({ exams }: { exams: { slug: string; name: string }[] }) {
@@ -63,9 +65,12 @@ export function ImportForm({ exams }: { exams: { slug: string; name: string }[] 
         />
       </details>
 
-      <button type="submit" disabled={loading} className="btn btn-primary btn-sm">
-        {loading ? "Importing…" : "Import as drafts"}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="dryRun" defaultChecked className="h-4 w-4" /> Check only (don&apos;t save)</label>
+        <button type="submit" disabled={loading} className="btn btn-primary btn-sm">
+          {loading ? "Working…" : "Run"}
+        </button>
+      </div>
 
       {report && (
         <div role="status" className="space-y-2 rounded-xl border border-border bg-muted/40 p-3">
@@ -75,8 +80,9 @@ export function ImportForm({ exams }: { exams: { slug: string; name: string }[] 
             <>
               <p className="font-semibold">
                 <CheckCircle2 className="mr-1 inline h-4 w-4 text-emerald-500" />
-                {report.created} imported as drafts · {report.duplicates} duplicate{report.duplicates === 1 ? "" : "s"} skipped ·{" "}
-                {report.invalid?.length ?? 0} rejected (of {report.totalRows} rows)
+                {report.dryRun ? `Check: ${report.created} ready to import` : `${report.created} imported as drafts`} · {report.duplicates} duplicate{report.duplicates === 1 ? "" : "s"} ·{" "}
+                {report.invalid?.length ?? 0} with problems (of {report.totalRows} rows)
+                {report.dryRun && report.invalid?.length === 0 && report.created > 0 && <span className="ml-1 font-normal text-emerald-700">· untick “Check only” and run again to import.</span>}
               </p>
               {report.invalid?.length > 0 && (
                 <ul className="max-h-40 space-y-1 overflow-y-auto text-rose-600">
@@ -88,7 +94,8 @@ export function ImportForm({ exams }: { exams: { slug: string; name: string }[] 
                   ))}
                 </ul>
               )}
-              {report.created > 0 && (
+              {report.types && Object.keys(report.types).length > 0 && <p className="muted">By format: {Object.entries(report.types).map(([k, v]) => `${k} ${v}`).join(", ")}</p>}
+              {!report.dryRun && report.created > 0 && (
                 <Link href="/admin/questions?source=import" className="font-semibold text-accent underline">
                   Review the imported drafts →
                 </Link>

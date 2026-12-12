@@ -2,6 +2,7 @@ import type {
   QuestionType, QuestionResponse, QuestionContent, QuestionAnswer,
   McqAnswer, SataAnswer, OrderedAnswer, MatrixAnswer, BowtieAnswer, HighlightAnswer, ClozeAnswer, TrendAnswer, NumericAnswer,
   MatrixContent, ClozeContent, SataContent, McqContent, TrendContent,
+  HotspotAnswer, HotspotContent, DragDropAnswer, DragDropContent,
 } from "./types";
 
 export type Grade = {
@@ -23,6 +24,7 @@ function plusMinus(selected: string[], correct: string[]) {
 
 export function grade(type: QuestionType, content: QuestionContent, answer: QuestionAnswer, response: QuestionResponse | null | undefined): Grade {
   switch (type) {
+    case "true_false":
     case "mcq": {
       const a = answer as McqAnswer;
       const v = response?.kind === "single" ? response.value : null;
@@ -103,6 +105,25 @@ export function grade(type: QuestionType, content: QuestionContent, answer: Ques
       const ok = raw !== "" && Number.isFinite(n) && Math.abs(n - a.value) <= tol + 1e-9;
       return { isCorrect: ok, score: ok ? 1 : 0, maxScore: 1 };
     }
+    case "hotspot": {
+      const a = answer as HotspotAnswer;
+      const c = content as HotspotContent;
+      const picked = [...new Set(response?.kind === "points" ? response.points.map((p) => p.region ?? "__none") : [])];
+      if (!c.multi) {
+        const ok = picked.length === 1 && a.correct.includes(picked[0]!);
+        return { isCorrect: ok, score: ok ? 1 : 0, maxScore: 1 };
+      }
+      const s = plusMinus(picked, a.correct);
+      return { isCorrect: s === a.correct.length && picked.length === a.correct.length, score: s, maxScore: a.correct.length };
+    }
+    case "drag_drop": {
+      const a = answer as DragDropAnswer;
+      const c = content as DragDropContent;
+      const map = response?.kind === "matrix" ? response.map : {};
+      const keys = Object.keys(a.map).length ? Object.keys(a.map) : c.items.map((i) => i.id);
+      const s = keys.filter((k) => map[k] === a.map[k]).length;
+      return { isCorrect: s === keys.length, score: s, maxScore: keys.length };
+    }
     case "writing":
     case "speaking":
       return { isCorrect: null, score: 0, maxScore: 0 };
@@ -120,6 +141,7 @@ export function isAnswered(response: QuestionResponse | null | undefined): boole
     case "cloze": return Object.values(response.blanks).some(Boolean);
     case "numeric": return response.value.trim() !== "";
     case "text": return response.text.trim() !== "";
+    case "points": return response.points.length > 0;
   }
 }
 
@@ -138,7 +160,7 @@ export function shuffleContent(type: QuestionType, content: QuestionContent, see
     const c = content as McqContent | SataContent | TrendContent;
     return { ...c, options: shuf(c.options) };
   }
-  if (type === "ordered") {
+  if (type === "ordered" || type === "drag_drop") {
     const c = content as { items: { id: string; text: string }[] };
     return { ...c, items: shuf(c.items) };
   }

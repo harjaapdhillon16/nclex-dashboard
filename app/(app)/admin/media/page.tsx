@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { asc, desc } from "drizzle-orm";
+import { can, requirePermission } from "@/lib/permissions";
+import { RowTools } from "@/components/admin/row-tools";
+import { asc, desc, ne } from "drizzle-orm";
 import { ImagePlus, Images, Save, Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
 import { exams, medicalImages } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
 import { FIGURE_BY_KEY, FIGURES, FIGURE_CATEGORIES } from "@/lib/medical-figures/registry";
 import { deleteMedicalImageAction, saveMedicalImageAction } from "../content-actions";
 
@@ -12,16 +13,17 @@ export const metadata = { title: "Clinical images · Admin" };
 export default async function AdminMediaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: string; error?: string }>;
+  searchParams: Promise<{ saved?: string; error?: string; inuse?: string; count?: string }>;
 }) {
   const sp = await searchParams;
-  const staff = await requireUser(["admin", "reviewer", "instructor"]);
+  const staff = await requirePermission("media", "view");
   const [allExams, images] = await Promise.all([
     db.select().from(exams).orderBy(asc(exams.displayOrder)),
-    db.select().from(medicalImages).orderBy(desc(medicalImages.createdAt)).limit(80),
+    db.select().from(medicalImages).where(ne(medicalImages.status, "trashed")).orderBy(desc(medicalImages.createdAt)).limit(80),
   ]);
   const examById = new Map(allExams.map((e) => [e.id, e]));
-  const canDelete = staff.role === "admin";
+  const canDelete = await can(staff, "media", "delete");
+  const [canAdd, canEdit] = await Promise.all([can(staff, "media", "add"), can(staff, "media", "edit")]);
 
   return (
     <div className="space-y-6">
@@ -37,13 +39,27 @@ export default async function AdminMediaPage({
       </header>
 
       {sp.saved && <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">Image saved and available to the learner library.</div>}
+      {sp.inuse && (
+        <form action={deleteMedicalImageAction} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
+          <span>
+            <strong>This image is used by {sp.count} published question{sp.count === "1" ? "" : "s"}.</strong> If you delete it, those questions show no image until
+            you restore it from the recycle bin.
+          </span>
+          <input type="hidden" name="id" value={sp.inuse} />
+          <input type="hidden" name="confirm" value="yes" />
+          <span className="flex gap-2">
+            <a href="/admin/media" className="btn btn-secondary btn-sm">Keep it</a>
+            <button type="submit" className="btn btn-sm border-0 bg-rose-600 text-white hover:bg-rose-700">Delete anyway</button>
+          </span>
+        </form>
+      )}
       {sp.error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
           {sp.error === "figure" ? "That figure key does not exist in the registry." : sp.error === "duplicate" ? "This figure is already in the library for that course." : "Add a title and either a generated figure or an image URL."}
         </div>
       )}
 
-      <details className="panel panel-pad">
+      <details id="new-image" className="panel panel-pad scroll-mt-20">
         <summary className="flex cursor-pointer select-none items-center gap-2 text-sm font-bold text-accent">
           <ImagePlus className="h-4 w-4" /> Add an image to the library
         </summary>
@@ -145,10 +161,11 @@ export default async function AdminMediaPage({
                     <div className="flex items-end"><button type="submit" className="btn btn-primary btn-sm"><Save className="h-3.5 w-3.5" /> Save image</button></div>
                   </div>
                 </form>
+                <RowTools kind="image" id={img.id} status={img.status} back="/admin/media" canAdd={canAdd} canEdit={canEdit} reorder />
                 {canDelete && (
-                  <form action={deleteMedicalImageAction} className="border-t border-border pt-3">
+                  <form action={deleteMedicalImageAction}>
                     <input type="hidden" name="id" value={img.id} />
-                    <button type="submit" className="btn btn-secondary btn-sm text-rose-600"><Trash2 className="h-3.5 w-3.5" /> Delete image</button>
+                    <button type="submit" className="btn btn-secondary btn-sm text-rose-600"><Trash2 className="h-3.5 w-3.5" /> Move to recycle bin</button>
                   </form>
                 )}
                 {img.figureKey && <p className="text-[10px] faint">Direct question URL: <code className="rounded bg-muted px-1">/figures/{img.figureKey}.svg</code></p>}

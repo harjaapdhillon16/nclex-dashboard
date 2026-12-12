@@ -71,7 +71,7 @@ export async function loginAction(_prev: AuthActionState, formData: FormData): P
   if (next.startsWith("/") && !next.startsWith("//")) {
     redirect(next);
   }
-  redirect(user.role === "admin" || user.role === "reviewer" ? "/admin" : "/dashboard");
+  redirect(user.role !== "student" ? "/admin" : "/dashboard");
 }
 
 export async function demoLoginAction(formData: FormData) {
@@ -90,7 +90,7 @@ export async function demoLoginAction(formData: FormData) {
   await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
   await createSession({ id: user.id, role: user.role, name: user.name });
   await audit(user.id, "auth.demo_login", "user", user.id, { role: user.role }, ip);
-  redirect(user.role === "admin" || user.role === "reviewer" ? "/admin" : "/dashboard");
+  redirect(user.role !== "student" ? "/admin" : "/dashboard");
 }
 
 /**
