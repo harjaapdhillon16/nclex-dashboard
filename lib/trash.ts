@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { contentVersions, trashItems } from "@/lib/db/schema";
@@ -96,13 +97,30 @@ export async function snapshotVersion(kind: VersionKind, id: number, userId: str
   await db.insert(contentVersions).values({ entity: kind, entityId: String(id), version: (last?.v ?? 0) + 1, snapshot: j, editedBy: userId, note });
 }
 
+type VersionRow = typeof contentVersions.$inferSelect;
+
+/**
+ * Latest 30 versions of every item of one kind, fetched once per page render and shared by all rows.
+ * (One query per row hit Cloudflare's per-request limit on pages with hundreds of items and crashed them.)
+ */
+const versionsByKind = cache(async (kind: VersionKind): Promise<Map<string, VersionRow[]>> => {
+  const rows = (
+    await db.execute<{ id: number; entity: string; entity_id: string; version: number; snapshot: unknown; edited_by: string | null; note: string | null; created_at: string }>(sql`
+      select id, entity, entity_id, version, snapshot, edited_by, note, created_at from (
+        select *, row_number() over (partition by entity_id order by version desc) as rn
+        from content_versions where entity = ${kind}
+      ) v where rn <= 30 order by entity_id, version desc`)
+  ).rows;
+  const map = new Map<string, VersionRow[]>();
+  for (const r of rows) {
+    const row = { id: r.id, entity: r.entity, entityId: r.entity_id, version: r.version, snapshot: r.snapshot, editedBy: r.edited_by, note: r.note, createdAt: new Date(r.created_at) } as VersionRow;
+    map.set(r.entity_id, [...(map.get(r.entity_id) ?? []), row]);
+  }
+  return map;
+});
+
 export async function listVersions(kind: VersionKind, id: number) {
-  return db
-    .select()
-    .from(contentVersions)
-    .where(and(eq(contentVersions.entity, kind), eq(contentVersions.entityId, String(id))))
-    .orderBy(desc(contentVersions.version))
-    .limit(30);
+  return (await versionsByKind(kind)).get(String(id)) ?? [];
 }
 
 /** Puts an older version back (the current state is saved as a version first, so this can be undone). */
