@@ -15,12 +15,10 @@ import { startCustomTestAction } from "../../../../actions";
 
 export default async function UnitPage({ params }: { params: Promise<{ slug: string; unitId: string }> }) {
   const { slug, unitId } = await params;
-  const user = await requireUser();
-
-  const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
+  const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
 
-  const path = await getLearningPath(user.id, exam);
+  const path = await getLearningPath(user.id, exam, { withLessonBodies: true });
   const idx = path.units.findIndex((u) => String(u.id) === unitId);
   if (idx === -1) notFound();
   const unit = path.units[idx]!;

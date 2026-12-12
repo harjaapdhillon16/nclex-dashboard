@@ -10,9 +10,7 @@ import { STAGE_LABEL, STAGE_RULES, STAGE_STYLE, getLearningPath, pct, type UnitS
 
 export default async function LearnPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const user = await requireUser();
-
-  const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
+  const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
 
   const path = await getLearningPath(user.id, exam);

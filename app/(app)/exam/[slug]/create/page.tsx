@@ -28,25 +28,25 @@ export default async function CreateTestPage({
 }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const user = await requireUser();
-
-  const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
+  const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
 
-  const path = await getLearningPath(user.id, exam);
+  const [path, taxNodes, matrix, tagCounts] = await Promise.all([
+    getLearningPath(user.id, exam),
+    // Extra filters that are not the unit axis.
+    db
+      .select({ id: taxonomy.id, name: taxonomy.name, kind: taxonomy.kind })
+      .from(taxonomy)
+      .where(and(eq(taxonomy.examId, exam.id), eq(taxonomy.status, "active")))
+      .orderBy(asc(taxonomy.displayOrder), asc(taxonomy.name)),
+    subjectPoolMatrix(user.id, exam.id),
+    focusTagCounts(exam.id),
+  ]);
   const { units, poolTotals, unitKind } = path;
-
-  // Extra filters that are not the unit axis.
-  const taxNodes = await db
-    .select({ id: taxonomy.id, name: taxonomy.name, kind: taxonomy.kind })
-    .from(taxonomy)
-    .where(and(eq(taxonomy.examId, exam.id), eq(taxonomy.status, "active")))
-    .orderBy(asc(taxonomy.displayOrder), asc(taxonomy.name));
   const systems = taxNodes.filter((n) => n.kind === "system");
   const subjects = unitKind === "subject" ? [] : taxNodes.filter((n) => n.kind === "subject");
 
   const noData = poolTotals.all === 0;
-  const [matrix, tagCounts] = await Promise.all([subjectPoolMatrix(user.id, exam.id), focusTagCounts(exam.id)]);
   const subjectsWithQuestions = subjects.filter((s) => matrix.some((m) => m.subjectId === s.id && m.counts.all > 0));
   const focusTags = FOCUS_TAGS.map((t) => ({ ...t, count: tagCounts.get(t.tag) ?? 0 })).filter((t) => t.count > 0);
 

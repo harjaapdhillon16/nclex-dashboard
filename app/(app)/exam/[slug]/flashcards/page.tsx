@@ -18,26 +18,27 @@ export default async function ExamFlashcardsPage({
 }) {
   const { slug } = await params;
   const { unit: unitParam } = await searchParams;
-  const user = await requireUser();
-
-  const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
+  const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
 
-  let cards = await db
-    .select()
-    .from(flashcards)
-    .where(and(eq(flashcards.examId, exam.id), eq(flashcards.status, "published")))
-    .orderBy(asc(flashcards.id));
+  const [allCards, path, progRows] = await Promise.all([
+    db
+      .select()
+      .from(flashcards)
+      .where(and(eq(flashcards.examId, exam.id), eq(flashcards.status, "published")))
+      .orderBy(asc(flashcards.id)),
+    getLearningPath(user.id, exam),
+    db.select().from(flashcardProgress).where(eq(flashcardProgress.userId, user.id)),
+  ]);
+  let cards = allCards;
 
   // Optional filter: only the cards that belong to one learning-path unit.
-  const path = await getLearningPath(user.id, exam);
   const unit = unitParam ? path.units.find((u) => String(u.id) === unitParam) : undefined;
   if (unit) {
     const topicSet = new Set(unit.topicIds);
     cards = cards.filter((c) => c.topicId != null && topicSet.has(c.topicId));
   }
 
-  const progRows = await db.select().from(flashcardProgress).where(eq(flashcardProgress.userId, user.id));
   const progByCard = new Map(progRows.map((p) => [p.flashcardId, p]));
 
   // Unit (subject) of each card, for the card label and the deck chips.

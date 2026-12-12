@@ -42,8 +42,7 @@ type Attempt = { id: number; status: string; percent: number | null; headline: s
 
 export default async function CatReadinessExamsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const user = await requireUser();
-  const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
+  const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
   const access = await getAccess(user);
 

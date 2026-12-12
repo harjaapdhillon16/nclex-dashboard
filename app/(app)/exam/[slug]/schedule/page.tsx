@@ -14,14 +14,15 @@ const fmt = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", month
 
 export default async function StudySchedulePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const user = await requireUser();
-  const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
+  const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
 
-  const [enrollment] = await db.select().from(enrollments).where(and(eq(enrollments.userId, user.id), eq(enrollments.examId, exam.id))).limit(1);
+  const [[enrollment], { units, bank }] = await Promise.all([
+    db.select().from(enrollments).where(and(eq(enrollments.userId, user.id), eq(enrollments.examId, exam.id))).limit(1),
+    getLearningPath(user.id, exam),
+  ]);
   const target = enrollment?.targetDate ?? user.targetExamDate;
   const left = daysUntil(target);
-  const { units, bank } = await getLearningPath(user.id, exam);
 
   if (left === null || left <= 0) {
     return (

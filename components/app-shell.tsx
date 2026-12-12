@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
+  Loader2,
   ArrowLeft,
   ArrowRight,
   BarChart3,
@@ -42,6 +43,7 @@ import {
   Users,
   X, Wallet, BadgePercent, Ticket, Receipt, Languages, FileCheck2 } from "lucide-react";
 import { logoutAction } from "@/app/(auth)/actions";
+import { usePendingPath } from "@/components/nav-progress";
 
 export type ShellUser = {
   id: string;
@@ -103,7 +105,10 @@ export function AppShell({
   activeExamSlug?: string;
   children: React.ReactNode;
 }) {
-  const pathname = usePathname();
+  const currentPath = usePathname();
+  // While a page is loading, highlight where the user is going rather than where they were.
+  const pendingPath = usePendingPath();
+  const pathname = pendingPath?.split("?")[0] ?? currentPath;
   const router = useRouter();
   const drawerRef = useRef<HTMLDialogElement>(null);
   const [scale, setScale] = useState("100%");
@@ -315,10 +320,11 @@ export function AppShell({
     const rowCls = `flex items-center gap-3 rounded-xl px-3 ${compact ? "py-2" : "py-2.5"} text-sm font-medium transition ${
       active ? "bg-white/15 text-white" : "text-sidebar-fg/85 hover:bg-white/10 hover:text-white"
     }`;
+    const loading = pendingPath === item.href;
     if (!item.children?.length) {
       return (
         <Link key={item.href} href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={rowCls}>
-          <Icon className="h-4 w-4 shrink-0" />
+          {loading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Icon className="h-4 w-4 shrink-0" />}
           {item.label}
         </Link>
       );
@@ -328,7 +334,7 @@ export function AppShell({
       <div key={item.href}>
         <div className={`${rowCls} pr-1.5`}>
           <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-3">
-            <Icon className="h-4 w-4 shrink-0" />
+            {loading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Icon className="h-4 w-4 shrink-0" />}
             <span className="truncate">{item.label}</span>
           </Link>
           <button
@@ -344,7 +350,7 @@ export function AppShell({
         {open && (
           <ul className="mb-1 ml-5 mt-0.5 space-y-0.5 border-l border-white/10 pl-3">
             {item.children.map((c) => {
-              const childActive = !/[?#]/.test(c.href) && pathname === c.href;
+              const childActive = pendingPath ? pendingPath === c.href : !/[?#]/.test(c.href) && pathname === c.href;
               return (
                 <li key={c.href + c.label}>
                   <Link

@@ -701,42 +701,51 @@ function buildPlan(weak: string[], percent: number) {
 /* Analytics                                                           */
 /* ------------------------------------------------------------------ */
 export async function examAnalytics(userId: string, examId: number) {
-  const [{ totalQ }] = await db.select({ totalQ: sql<number>`count(*)::int` }).from(questions).where(and(eq(questions.examId, examId), eq(questions.status, "published")));
-  const stats = await db.execute<{ attempted: number; answered: number; correct: number; incorrect: number; avg_time: number; today: number; distinct_q: number }>(sql`
-    SELECT count(*)::int attempted,
-      count(*) FILTER (WHERE ta.response IS NOT NULL)::int answered,
-      count(*) FILTER (WHERE ta.is_correct)::int correct,
-      count(*) FILTER (WHERE ta.is_correct = false AND ta.response IS NOT NULL)::int incorrect,
-      coalesce(avg(ta.time_spent_sec) FILTER (WHERE ta.response IS NOT NULL), 0)::float avg_time,
-      count(*) FILTER (WHERE ta.answered_at::date = current_date)::int today,
-      count(DISTINCT ta.question_id) FILTER (WHERE ta.response IS NOT NULL)::int distinct_q
-    FROM test_answers ta JOIN tests t ON t.id = ta.test_id
-    WHERE ta.user_id = ${userId} AND t.exam_id = ${examId} AND ta.submitted = true`);
-  const s = stats.rows[0];
-  const daily = await db.execute<{ d: string; n: number; c: number }>(sql`
-    SELECT to_char(ta.answered_at::date, 'YYYY-MM-DD') d, count(*)::int n, count(*) FILTER (WHERE ta.is_correct)::int c
-    FROM test_answers ta JOIN tests t ON t.id = ta.test_id
-    WHERE ta.user_id = ${userId} AND t.exam_id = ${examId} AND ta.answered_at > now() - interval '60 days'
-    GROUP BY 1 ORDER BY 1`);
   const byKind = async (col: "category_id" | "subject_id" | "topic_id" | "system_id") =>
     (await db.execute<{ name: string; total: number; correct: number }>(sql`
       SELECT tx.name, count(*)::int total, count(*) FILTER (WHERE ta.is_correct)::int correct
       FROM test_answers ta JOIN questions q ON q.id = ta.question_id JOIN taxonomy tx ON tx.id = ${sql.raw("q." + col)}
       WHERE ta.user_id = ${userId} AND q.exam_id = ${examId} AND ta.submitted = true AND ta.response IS NOT NULL
       GROUP BY tx.name ORDER BY tx.name`)).rows;
-  const byType = (await db.execute<{ name: string; total: number; correct: number }>(sql`
+  // All independent, so they go to the database at once instead of one after another.
+  const [[{ totalQ }], stats, daily, byTypeRes, readinessRes, recent, recentTests, [{ marked }], daysRes, categories, topics, subjects, systems] = await Promise.all([
+    db.select({ totalQ: sql<number>`count(*)::int` }).from(questions).where(and(eq(questions.examId, examId), eq(questions.status, "published"))),
+    db.execute<{ attempted: number; answered: number; correct: number; incorrect: number; avg_time: number; today: number; distinct_q: number }>(sql`
+      SELECT count(*)::int attempted,
+        count(*) FILTER (WHERE ta.response IS NOT NULL)::int answered,
+        count(*) FILTER (WHERE ta.is_correct)::int correct,
+        count(*) FILTER (WHERE ta.is_correct = false AND ta.response IS NOT NULL)::int incorrect,
+        coalesce(avg(ta.time_spent_sec) FILTER (WHERE ta.response IS NOT NULL), 0)::float avg_time,
+        count(*) FILTER (WHERE ta.answered_at::date = current_date)::int today,
+        count(DISTINCT ta.question_id) FILTER (WHERE ta.response IS NOT NULL)::int distinct_q
+      FROM test_answers ta JOIN tests t ON t.id = ta.test_id
+      WHERE ta.user_id = ${userId} AND t.exam_id = ${examId} AND ta.submitted = true`),
+    db.execute<{ d: string; n: number; c: number }>(sql`
+      SELECT to_char(ta.answered_at::date, 'YYYY-MM-DD') d, count(*)::int n, count(*) FILTER (WHERE ta.is_correct)::int c
+      FROM test_answers ta JOIN tests t ON t.id = ta.test_id
+      WHERE ta.user_id = ${userId} AND t.exam_id = ${examId} AND ta.answered_at > now() - interval '60 days'
+      GROUP BY 1 ORDER BY 1`),
+    db.execute<{ name: string; total: number; correct: number }>(sql`
       SELECT q.type name, count(*)::int total, count(*) FILTER (WHERE ta.is_correct)::int correct
       FROM test_answers ta JOIN questions q ON q.id = ta.question_id
-      WHERE ta.user_id = ${userId} AND q.exam_id = ${examId} AND ta.submitted = true AND ta.response IS NOT NULL GROUP BY q.type`)).rows;
-  const readinessRow = (await db.execute<{ w: number }>(sql`
+      WHERE ta.user_id = ${userId} AND q.exam_id = ${examId} AND ta.submitted = true AND ta.response IS NOT NULL GROUP BY q.type`),
+    db.execute<{ w: number }>(sql`
       SELECT coalesce(sum(coalesce(ta.score,0) * (CASE q.difficulty WHEN 'easy' THEN 0.7 WHEN 'moderate' THEN 1 WHEN 'difficult' THEN 1.3 WHEN 'advanced' THEN 1.6 ELSE 2 END)) / nullif(sum(coalesce(ta.max_score,0) * (CASE q.difficulty WHEN 'easy' THEN 0.7 WHEN 'moderate' THEN 1 WHEN 'difficult' THEN 1.3 WHEN 'advanced' THEN 1.6 ELSE 2 END)),0), 0)::float w
-      FROM (SELECT * FROM test_answers WHERE user_id = ${userId} AND submitted = true AND response IS NOT NULL ORDER BY answered_at DESC NULLS LAST LIMIT 300) ta JOIN questions q ON q.id = ta.question_id WHERE q.exam_id = ${examId}`)).rows[0];
-  const recent = await db.select().from(results).where(and(eq(results.userId, userId), eq(results.examId, examId))).orderBy(desc(results.completedAt)).limit(10);
-  const recentTests = await db.select({ id: tests.id, name: tests.name, kind: tests.kind, mode: tests.mode, status: tests.status, startedAt: tests.startedAt, n: sql<number>`array_length(${tests.questionIds},1)` }).from(tests).where(and(eq(tests.userId, userId), eq(tests.examId, examId))).orderBy(desc(tests.startedAt)).limit(12);
-  const [{ marked }] = await db.select({ marked: sql<number>`count(*)::int` }).from(bookmarks).innerJoin(questions, eq(questions.id, bookmarks.questionId)).where(and(eq(bookmarks.userId, userId), eq(questions.examId, examId)));
-
-  // streak (consecutive days up to today/yesterday with activity, across all exams)
-  const days = (await db.execute<{ d: string }>(sql`SELECT DISTINCT answered_at::date::text d FROM test_answers WHERE user_id = ${userId} AND answered_at IS NOT NULL ORDER BY 1 DESC LIMIT 400`)).rows.map((r) => r.d);
+      FROM (SELECT * FROM test_answers WHERE user_id = ${userId} AND submitted = true AND response IS NOT NULL ORDER BY answered_at DESC NULLS LAST LIMIT 300) ta JOIN questions q ON q.id = ta.question_id WHERE q.exam_id = ${examId}`),
+    db.select().from(results).where(and(eq(results.userId, userId), eq(results.examId, examId))).orderBy(desc(results.completedAt)).limit(10),
+    db.select({ id: tests.id, name: tests.name, kind: tests.kind, mode: tests.mode, status: tests.status, startedAt: tests.startedAt, n: sql<number>`array_length(${tests.questionIds},1)` }).from(tests).where(and(eq(tests.userId, userId), eq(tests.examId, examId))).orderBy(desc(tests.startedAt)).limit(12),
+    db.select({ marked: sql<number>`count(*)::int` }).from(bookmarks).innerJoin(questions, eq(questions.id, bookmarks.questionId)).where(and(eq(bookmarks.userId, userId), eq(questions.examId, examId))),
+    // streak (consecutive days up to today/yesterday with activity, across all exams)
+    db.execute<{ d: string }>(sql`SELECT DISTINCT answered_at::date::text d FROM test_answers WHERE user_id = ${userId} AND answered_at IS NOT NULL ORDER BY 1 DESC LIMIT 400`),
+    byKind("category_id"),
+    byKind("topic_id"),
+    byKind("subject_id"),
+    byKind("system_id"),
+  ]);
+  const s = stats.rows[0];
+  const byType = byTypeRes.rows;
+  const readinessRow = readinessRes.rows[0];
+  const days = daysRes.rows.map((r) => r.d);
   let streak = 0;
   const cur = new Date();
   const fmt = (d: Date) => d.toISOString().slice(0, 10);
@@ -747,8 +756,6 @@ export async function examAnalytics(userId: string, examId: number) {
       cur.setDate(cur.getDate() - 1);
     } else break;
   }
-  const categories = await byKind("category_id");
-  const topics = await byKind("topic_id");
   const acc = (r: { total: number; correct: number }) => (r.total ? r.correct / r.total : 0);
   const ranked = topics.filter((t) => t.total >= 1).map((t) => ({ ...t, acc: acc(t) }));
   return {
@@ -765,8 +772,8 @@ export async function examAnalytics(userId: string, examId: number) {
     marked,
     daily: daily.rows.map((r) => ({ d: r.d, n: Number(r.n), c: Number(r.c) })),
     categories,
-    subjects: await byKind("subject_id"),
-    systems: await byKind("system_id"),
+    subjects,
+    systems,
     topics,
     types: byType,
     weakest: [...ranked].sort((a, b) => a.acc - b.acc).slice(0, 5),
