@@ -79,9 +79,7 @@ function ArcGauge({ value, target, label, sub, met }: { value: number; target: n
 
 export default async function ExamProgressPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const user = await requireUser();
-
-  const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
+  const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
 
   const [stats, path] = await Promise.all([examAnalytics(user.id, exam.id), getLearningPath(user.id, exam)]);

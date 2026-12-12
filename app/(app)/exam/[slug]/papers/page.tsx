@@ -21,8 +21,7 @@ const ERR: Record<string, string> = {
 
 export default async function PapersPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ error?: string; paper?: string }> }) {
   const [{ slug }, sp] = await Promise.all([params, searchParams]);
-  const user = await requireUser();
-  const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
+  const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
   const [papers, access] = await Promise.all([publishedPapers(exam.id), getAccess(user)]);
   const attempts = await Promise.all(papers.map((p) => attemptsFor(user.id, p.id)));

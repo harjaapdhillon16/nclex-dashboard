@@ -230,3 +230,18 @@ button[data-busy]:not(.btn) > * { opacity: 0.35; }
   button:not(:disabled):active, .btn:active, [role="button"]:active { transform: none; }
   [data-busy]::before { animation-duration: 2s; }
 }
+
+/* Navigation feedback: top progress bar that creeps toward the end until the page arrives. */
+@keyframes qx-nav-progress {
+  0% { transform: scaleX(0); }
+  20% { transform: scaleX(.35); }
+  60% { transform: scaleX(.7); }
+  100% { transform: scaleX(.92); }
+}
+.nav-progress-bar { transform-origin: left; animation: qx-nav-progress 8s cubic-bezier(.1, .7, .2, 1) forwards; }
+@keyframes qx-skeleton { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+.skeleton { background: var(--color-muted, rgb(127 127 127 / .15)); border-radius: .75rem; animation: qx-skeleton 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress-bar { animation-duration: 0s; transform: scaleX(.7); }
+  .skeleton { animation: none; }
+}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Bookmark, CheckCircle2, HelpCircle, NotebookPen, Search, XCircle } from "lucide-react";
 import { DIFFICULTY_LABELS, QUESTION_TYPE_LABELS, type Difficulty, type QuestionType } from "@/lib/questions/types";
 import { MarkdownText } from "@/components/markdown-text";
+import { studyGuideAction, type StudyGuide } from "./actions";
 
 type BankRow = {
   id: number;
@@ -26,9 +27,6 @@ type BankRow = {
   marked: boolean;
   bookmarked: boolean;
   note: string;
-  rationale: string;
-  keyTakeaway: string;
-  strategy: string;
 };
 
 export function ReviewBankClient({ examSlug, items }: { examSlug: string; items: BankRow[] }) {
@@ -43,6 +41,16 @@ export function ReviewBankClient({ examSlug, items }: { examSlug: string; items:
   const [ngnOnly, setNgnOnly] = useState(false);
   const [caseOnly, setCaseOnly] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  // Explanations are fetched one at a time when opened, then kept for this visit.
+  const [guides, setGuides] = useState<Record<number, StudyGuide | "loading" | "error">>({});
+  const openGuide = (id: number) => {
+    setExpandedId(id);
+    if (guides[id] && guides[id] !== "error") return;
+    setGuides((g) => ({ ...g, [id]: "loading" }));
+    studyGuideAction(id)
+      .then((res) => setGuides((g) => ({ ...g, [id]: res ?? "error" })))
+      .catch(() => setGuides((g) => ({ ...g, [id]: "error" })));
+  };
   const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
 
@@ -251,7 +259,7 @@ export function ReviewBankClient({ examSlug, items }: { examSlug: string; items:
 
                     <button
                       type="button"
-                      onClick={() => setExpandedId(expanded ? null : r.id)}
+                      onClick={() => (expanded ? setExpandedId(null) : openGuide(r.id))}
                       className="btn btn-secondary btn-sm"
                     >
                       {expanded ? "Hide Study Guide" : "Study Rationale"}
@@ -268,23 +276,40 @@ export function ReviewBankClient({ examSlug, items }: { examSlug: string; items:
                   </div>
                 )}
 
-                {expanded && (
-                  <div className="rounded-xl border border-accent/25 bg-accent-subtle/40 p-4 space-y-2.5 text-xs leading-relaxed">
-                    <div>
-                      <div className="font-bold text-accent">Detailed Clinical Rationale:</div>
-                      <MarkdownText text={r.rationale} />
-                    </div>
-                    {r.keyTakeaway && (
-                      <div>
-                        <span className="font-bold text-accent">Key Takeaway: </span>
-                        <span>{r.keyTakeaway}</span>
+                {expanded && (() => {
+                  const guide = guides[r.id];
+                  return (
+                  <div className="rounded-xl border border-accent/25 bg-accent-subtle/40 p-4 space-y-2.5 text-xs leading-relaxed" aria-busy={guide === "loading"}>
+                    {guide === "loading" || !guide ? (
+                      <div className="space-y-2" aria-label="Loading explanation">
+                        <div className="skeleton h-3 w-40" />
+                        <div className="skeleton h-3 w-full" />
+                        <div className="skeleton h-3 w-5/6" />
                       </div>
-                    )}
-                    {r.strategy && (
-                      <div>
-                        <span className="font-bold">Test-Taking Strategy: </span>
-                        <span>{r.strategy}</span>
-                      </div>
+                    ) : guide === "error" ? (
+                      <p className="text-rose-600">
+                        Couldn&apos;t load the explanation.{" "}
+                        <button type="button" className="font-semibold underline" onClick={() => openGuide(r.id)}>Try again</button>
+                      </p>
+                    ) : (
+                      <>
+                        <div>
+                          <div className="font-bold text-accent">Detailed Clinical Rationale:</div>
+                          <MarkdownText text={guide.rationale} />
+                        </div>
+                        {guide.keyTakeaway && (
+                          <div>
+                            <span className="font-bold text-accent">Key Takeaway: </span>
+                            <span>{guide.keyTakeaway}</span>
+                          </div>
+                        )}
+                        {guide.strategy && (
+                          <div>
+                            <span className="font-bold">Test-Taking Strategy: </span>
+                            <span>{guide.strategy}</span>
+                          </div>
+                        )}
+                      </>
                     )}
                     <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
                       <button
@@ -308,7 +333,8 @@ export function ReviewBankClient({ examSlug, items }: { examSlug: string; items:
                       </Link>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
 
                 {editingNote && (
                   <div className="rounded-xl border border-border bg-surface p-3 space-y-2">

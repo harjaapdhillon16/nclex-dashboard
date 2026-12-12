@@ -70,17 +70,16 @@ function Tile({ tone, icon: Icon, title, sub, className = "" }: { tone: string; 
 
 export default async function ExamHomePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const user = await requireUser();
-
-  const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
+  const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
 
+  const [[enrollment], stats, path, papers] = await Promise.all([
+    db.select().from(enrollments).where(and(eq(enrollments.userId, user.id), eq(enrollments.examId, exam.id))).limit(1),
+    examAnalytics(user.id, exam.id),
+    getLearningPath(user.id, exam),
+    publishedPapers(exam.id),
+  ]);
   // Opening a course enrols you in it so progress is tracked from the first question.
-  const [enrollment] = await db
-    .select()
-    .from(enrollments)
-    .where(and(eq(enrollments.userId, user.id), eq(enrollments.examId, exam.id)))
-    .limit(1);
   if (!enrollment) {
     await db
       .insert(enrollments)
@@ -88,7 +87,6 @@ export default async function ExamHomePage({ params }: { params: Promise<{ slug:
       .onConflictDoNothing();
   }
 
-  const [stats, path] = await Promise.all([examAnalytics(user.id, exam.id), getLearningPath(user.id, exam)]);
   const { units, totals, nextStep, bank } = path;
 
   const est = estimate(exam.scoring as ScoringModel, stats.accuracy || 0, {
@@ -98,7 +96,7 @@ export default async function ExamHomePage({ params }: { params: Promise<{ slug:
   const dailyGoal = enrollment?.dailyGoal ?? user.dailyGoal ?? 50;
   const dailyPct = Math.min(100, Math.round((stats.today / Math.max(1, dailyGoal)) * 100));
   const targetDateStr = enrollment?.targetDate ?? user.targetExamDate;
-  const paperCount = (await publishedPapers(exam.id)).length;
+  const paperCount = papers.length;
   const daysUntilTarget = daysUntil(targetDateStr);
 
   const started = totals.attempts > 0;

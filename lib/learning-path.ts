@@ -148,12 +148,110 @@ const KIND_ORDER: Record<string, number> = { notes: 0, guide: 1, video: 2, sylla
 export async function getLearningPath(
   userId: string,
   exam: { id: number; slug: string; shortName: string },
+  opts: { withLessonBodies?: boolean } = {},
 ): Promise<LearningPath> {
-  const taxRows = await db
-    .select()
-    .from(taxonomy)
-    .where(and(eq(taxonomy.examId, exam.id), eq(taxonomy.status, "active")))
-    .orderBy(asc(taxonomy.displayOrder), asc(taxonomy.id));
+  // Every query here is independent, so they all go to the database at once (one round trip instead of eight).
+  // Progress and pool counts are grouped by both unit columns and folded below once the unit kind is known.
+  const [taxRows, qGroups, mats, cardRows, cardCount, progRaw, poolRaw, openRows] = await Promise.all([
+    db
+      .select()
+      .from(taxonomy)
+      .where(and(eq(taxonomy.examId, exam.id), eq(taxonomy.status, "active")))
+      .orderBy(asc(taxonomy.displayOrder), asc(taxonomy.id)),
+    db
+      .select({
+        categoryId: questions.categoryId,
+        subjectId: questions.subjectId,
+        topicId: questions.topicId,
+        standalone: sql<boolean>`(${questions.caseStudyId} IS NULL)`,
+        n: sql<number>`count(*)::int`,
+      })
+      .from(questions)
+      .where(and(eq(questions.examId, exam.id), eq(questions.status, "published")))
+      .groupBy(questions.categoryId, questions.subjectId, questions.topicId, sql`(${questions.caseStudyId} IS NULL)`),
+    // Lesson text is large (over 1 MB in total), so it is only fetched for pages that show it.
+    db
+      .select({
+        id: studyMaterials.id,
+        kind: studyMaterials.kind,
+        title: studyMaterials.title,
+        summary: studyMaterials.summary,
+        body: opts.withLessonBodies ? studyMaterials.body : sql<string | null>`null`,
+        durationMinutes: studyMaterials.durationMinutes,
+        url: studyMaterials.url,
+        meta: studyMaterials.meta,
+        topicId: studyMaterials.topicId,
+      })
+      .from(studyMaterials)
+      .where(and(eq(studyMaterials.examId, exam.id), eq(studyMaterials.status, "published"), ne(studyMaterials.kind, "cheatsheet")))
+      .orderBy(asc(studyMaterials.id)),
+    db.execute<{ topic_id: number | null; total: number; to_study: number }>(sql`
+      SELECT f.topic_id,
+        count(*)::int AS total,
+        count(*) FILTER (WHERE fp.flashcard_id IS NULL OR fp.due_at <= now())::int AS to_study
+      FROM flashcards f
+      LEFT JOIN flashcard_progress fp ON fp.flashcard_id = f.id AND fp.user_id = ${userId}
+      WHERE f.exam_id = ${exam.id} AND f.status = 'published'
+      GROUP BY f.topic_id`),
+    db
+      .select({ allCards: sql<number>`count(*)::int` })
+      .from(flashcards)
+      .where(and(eq(flashcards.examId, exam.id), eq(flashcards.status, "published"))),
+    // Practice progress (every graded attempt counts toward accuracy)
+    db.execute<{ category_id: number | null; subject_id: number | null; answered: number; attempts: number; correct: number }>(sql`
+      SELECT q.category_id, q.subject_id,
+        count(DISTINCT ta.question_id)::int AS answered,
+        count(*)::int AS attempts,
+        count(*) FILTER (WHERE ta.is_correct)::int AS correct
+      FROM test_answers ta
+      JOIN questions q ON q.id = ta.question_id
+      WHERE ta.user_id = ${userId} AND q.exam_id = ${exam.id}
+        AND ta.submitted = true AND ta.response IS NOT NULL
+      GROUP BY 1, 2`),
+    // Per-question pool state. Mirrors the pool rules used when a test is built
+    // (unused / incorrect / marked) so the counts shown before starting a test match what you get.
+    db.execute<{
+      category_id: number | null;
+      subject_id: number | null;
+      total: number;
+      unused: number;
+      incorrect: number;
+      marked: number;
+      b_correct: number;
+      b_incorrect: number;
+      b_omitted: number;
+      b_unused: number;
+    }>(sql`
+      SELECT s.category_id, s.subject_id,
+        count(*)::int AS total,
+        count(*) FILTER (WHERE s.never_answered)::int AS unused,
+        count(*) FILTER (WHERE s.last_correct = false)::int AS incorrect,
+        count(*) FILTER (WHERE s.is_marked)::int AS marked,
+        count(*) FILTER (WHERE s.last_correct = true)::int AS b_correct,
+        count(*) FILTER (WHERE s.last_correct = false)::int AS b_incorrect,
+        count(*) FILTER (WHERE s.last_correct IS NULL AND s.was_skipped)::int AS b_omitted,
+        count(*) FILTER (WHERE s.last_correct IS NULL AND NOT s.was_skipped)::int AS b_unused
+      FROM (
+        SELECT q.category_id, q.subject_id,
+          NOT EXISTS (SELECT 1 FROM test_answers ta WHERE ta.user_id = ${userId} AND ta.question_id = q.id AND ta.response IS NOT NULL) AS never_answered,
+          (SELECT l.is_correct FROM test_answers l WHERE l.user_id = ${userId} AND l.question_id = q.id AND l.is_correct IS NOT NULL ORDER BY l.answered_at DESC NULLS LAST LIMIT 1) AS last_correct,
+          EXISTS (SELECT 1 FROM test_answers sk JOIN tests st ON st.id = sk.test_id WHERE sk.user_id = ${userId} AND sk.question_id = q.id AND sk.response IS NULL AND st.status = 'completed') AS was_skipped,
+          (EXISTS (SELECT 1 FROM bookmarks b WHERE b.user_id = ${userId} AND b.question_id = q.id)
+            OR EXISTS (SELECT 1 FROM test_answers mk WHERE mk.user_id = ${userId} AND mk.question_id = q.id AND mk.marked = true)) AS is_marked
+        FROM questions q
+        WHERE q.exam_id = ${exam.id} AND q.status = 'published' AND q.case_study_id IS NULL
+      ) s
+      GROUP BY 1, 2`),
+    // Resume an unfinished test before suggesting anything else.
+    db
+      .select({ id: tests.id, name: tests.name })
+      .from(tests)
+      .where(and(eq(tests.userId, userId), eq(tests.examId, exam.id), eq(tests.status, "in_progress")))
+      .orderBy(sql`${tests.startedAt} desc`)
+      .limit(1),
+  ]);
+  const allCards = cardCount[0]?.allCards ?? 0;
+  const open = openRows[0];
 
   // Units are the first of category / section / subject that has any rows.
   const unitKind: UnitKind = UNIT_KIND_ORDER.find((k) => taxRows.some((t) => t.kind === k)) ?? "category";
@@ -162,6 +260,7 @@ export async function getLearningPath(
   const unitIds = new Set(unitRows.map((u) => u.id));
   const topicRows = taxRows.filter((t) => t.kind === "topic");
   const topicName = new Map(topicRows.map((t) => [t.id, t.name]));
+  const unitOfRow = (r: { category_id: number | null; subject_id: number | null }) => (unitCol === "subject_id" ? r.subject_id : r.category_id);
 
   const unitOfQuestion = (g: { categoryId: number | null; subjectId: number | null }) =>
     unitCol === "subject_id" ? g.subjectId : g.categoryId;
@@ -170,17 +269,6 @@ export async function getLearningPath(
   const qByUnit = new Map<number, number>();
   const qByTopic = new Map<number, number>();
   const topicToUnitVotes = new Map<number, Map<number, number>>();
-  const qGroups = await db
-    .select({
-      categoryId: questions.categoryId,
-      subjectId: questions.subjectId,
-      topicId: questions.topicId,
-      standalone: sql<boolean>`(${questions.caseStudyId} IS NULL)`,
-      n: sql<number>`count(*)::int`,
-    })
-    .from(questions)
-    .where(and(eq(questions.examId, exam.id), eq(questions.status, "published")))
-    .groupBy(questions.categoryId, questions.subjectId, questions.topicId, sql`(${questions.caseStudyId} IS NULL)`);
   for (const g of qGroups) {
     const unitId = unitOfQuestion(g);
     if (g.standalone) {
@@ -211,11 +299,6 @@ export async function getLearningPath(
   }
 
   // Lessons
-  const mats = await db
-    .select()
-    .from(studyMaterials)
-    .where(and(eq(studyMaterials.examId, exam.id), eq(studyMaterials.status, "published"), ne(studyMaterials.kind, "cheatsheet")))
-    .orderBy(asc(studyMaterials.id));
   const lessonsByUnit = new Map<number, Lesson[]>();
   const looseLessons: Lesson[] = [];
   for (const m of mats) {
@@ -241,14 +324,6 @@ export async function getLearningPath(
   }
 
   // Flashcards (per unit via topic)
-  const cardRows = await db.execute<{ topic_id: number | null; total: number; to_study: number }>(sql`
-    SELECT f.topic_id,
-      count(*)::int AS total,
-      count(*) FILTER (WHERE fp.flashcard_id IS NULL OR fp.due_at <= now())::int AS to_study
-    FROM flashcards f
-    LEFT JOIN flashcard_progress fp ON fp.flashcard_id = f.id AND fp.user_id = ${userId}
-    WHERE f.exam_id = ${exam.id} AND f.status = 'published'
-    GROUP BY f.topic_id`);
   const cardsByUnit = new Map<number, { total: number; toStudy: number }>();
   for (const r of cardRows.rows) {
     const unitId = r.topic_id != null ? topicUnit.get(Number(r.topic_id)) : undefined;
@@ -258,68 +333,33 @@ export async function getLearningPath(
     cur.toStudy += Number(r.to_study);
     cardsByUnit.set(unitId, cur);
   }
-  const [{ allCards }] = await db
-    .select({ allCards: sql<number>`count(*)::int` })
-    .from(flashcards)
-    .where(and(eq(flashcards.examId, exam.id), eq(flashcards.status, "published")));
+  // Fold progress (grouped by category and subject) into units.
+  const progByUnit = new Map<number, { answered: number; attempts: number; correct: number }>();
+  for (const r of progRaw.rows) {
+    const u = unitOfRow(r);
+    if (u == null) continue;
+    const cur = progByUnit.get(Number(u)) ?? { answered: 0, attempts: 0, correct: 0 };
+    cur.answered += Number(r.answered);
+    cur.attempts += Number(r.attempts);
+    cur.correct += Number(r.correct);
+    progByUnit.set(Number(u), cur);
+  }
 
-  // Practice progress per unit (every graded attempt counts toward accuracy)
-  const progRows = await db.execute<{ unit_id: number | null; answered: number; attempts: number; correct: number }>(sql`
-    SELECT ${sql.raw("q." + unitCol)} AS unit_id,
-      count(DISTINCT ta.question_id)::int AS answered,
-      count(*)::int AS attempts,
-      count(*) FILTER (WHERE ta.is_correct)::int AS correct
-    FROM test_answers ta
-    JOIN questions q ON q.id = ta.question_id
-    WHERE ta.user_id = ${userId} AND q.exam_id = ${exam.id}
-      AND ta.submitted = true AND ta.response IS NOT NULL
-    GROUP BY 1`);
-  const progByUnit = new Map(progRows.rows.filter((r) => r.unit_id != null).map((r) => [Number(r.unit_id), r]));
-
-  // Per-question pool state, aggregated per unit. Mirrors the pool rules used when a test is built
-  // (unused / incorrect / marked) so the counts shown before starting a test match what you get.
-  const poolRows = await db.execute<{
-    unit_id: number | null;
-    total: number;
-    unused: number;
-    incorrect: number;
-    marked: number;
-    b_correct: number;
-    b_incorrect: number;
-    b_omitted: number;
-    b_unused: number;
-  }>(sql`
-    SELECT s.unit_id,
-      count(*)::int AS total,
-      count(*) FILTER (WHERE s.never_answered)::int AS unused,
-      count(*) FILTER (WHERE s.last_correct = false)::int AS incorrect,
-      count(*) FILTER (WHERE s.is_marked)::int AS marked,
-      count(*) FILTER (WHERE s.last_correct = true)::int AS b_correct,
-      count(*) FILTER (WHERE s.last_correct = false)::int AS b_incorrect,
-      count(*) FILTER (WHERE s.last_correct IS NULL AND s.was_skipped)::int AS b_omitted,
-      count(*) FILTER (WHERE s.last_correct IS NULL AND NOT s.was_skipped)::int AS b_unused
-    FROM (
-      SELECT ${sql.raw("q." + unitCol)} AS unit_id,
-        NOT EXISTS (SELECT 1 FROM test_answers ta WHERE ta.user_id = ${userId} AND ta.question_id = q.id AND ta.response IS NOT NULL) AS never_answered,
-        (SELECT l.is_correct FROM test_answers l WHERE l.user_id = ${userId} AND l.question_id = q.id AND l.is_correct IS NOT NULL ORDER BY l.answered_at DESC NULLS LAST LIMIT 1) AS last_correct,
-        EXISTS (SELECT 1 FROM test_answers sk JOIN tests st ON st.id = sk.test_id WHERE sk.user_id = ${userId} AND sk.question_id = q.id AND sk.response IS NULL AND st.status = 'completed') AS was_skipped,
-        (EXISTS (SELECT 1 FROM bookmarks b WHERE b.user_id = ${userId} AND b.question_id = q.id)
-          OR EXISTS (SELECT 1 FROM test_answers mk WHERE mk.user_id = ${userId} AND mk.question_id = q.id AND mk.marked = true)) AS is_marked
-      FROM questions q
-      WHERE q.exam_id = ${exam.id} AND q.status = 'published' AND q.case_study_id IS NULL
-    ) s
-    GROUP BY s.unit_id`);
   const poolByUnit = new Map<number, PoolCounts>();
   const poolTotals: PoolCounts = { all: 0, unused: 0, incorrect: 0, marked: 0 };
   const bank: BankUsage = { total: 0, correct: 0, incorrect: 0, omitted: 0, unused: 0 };
-  for (const r of poolRows.rows) {
+  for (const r of poolRaw.rows) {
     const c: PoolCounts = {
       all: Number(r.total),
       unused: Number(r.unused),
       incorrect: Number(r.incorrect),
       marked: Number(r.marked),
     };
-    if (r.unit_id != null) poolByUnit.set(Number(r.unit_id), c);
+    const unitId = unitOfRow(r);
+    if (unitId != null) {
+      const prev = poolByUnit.get(Number(unitId));
+      poolByUnit.set(Number(unitId), prev ? { all: prev.all + c.all, unused: prev.unused + c.unused, incorrect: prev.incorrect + c.incorrect, marked: prev.marked + c.marked } : c);
+    }
     poolTotals.all += c.all;
     poolTotals.unused += c.unused;
     poolTotals.incorrect += c.incorrect;
@@ -372,14 +412,6 @@ export async function getLearningPath(
     attempts: units.reduce((s, u) => s + u.attempts, 0),
     correct: units.reduce((s, u) => s + u.correct, 0),
   };
-
-  // Resume an unfinished test before suggesting anything else.
-  const [open] = await db
-    .select({ id: tests.id, name: tests.name })
-    .from(tests)
-    .where(and(eq(tests.userId, userId), eq(tests.examId, exam.id), eq(tests.status, "in_progress")))
-    .orderBy(sql`${tests.startedAt} desc`)
-    .limit(1);
 
   const nextStep = pickNextStep(exam, units, totals, open);
 
