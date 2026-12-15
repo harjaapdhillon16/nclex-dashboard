@@ -144,7 +144,7 @@ export default async function ReviewQueuePage({
   else if ((QUESTION_STATUSES as readonly string[]).includes(status)) conds.push(eq(questions.status, status as QuestionStatus));
   const where = conds.length ? and(...conds) : undefined;
 
-  const [qList, [{ total }], stageCounts, recentReviews] = await Promise.all([
+  const [qList, [{ total }], stageCounts, examCounts, recentReviews] = await Promise.all([
     db
       .select()
       .from(questions)
@@ -158,6 +158,11 @@ export default async function ReviewQueuePage({
       .from(questions)
       .where(base.length ? and(...base) : undefined)
       .groupBy(questions.status),
+    db
+      .select({ examId: questions.examId, n: sql<number>`count(*)::int` })
+      .from(questions)
+      .where(ne(questions.status, "trashed"))
+      .groupBy(questions.examId),
     db
       .select({
         id: questionReviews.id,
@@ -173,6 +178,8 @@ export default async function ReviewQueuePage({
       .limit(15),
   ]);
   const stage = new Map(stageCounts.map((r) => [r.status, r.n]));
+  const countByExam = new Map(examCounts.map((r) => [r.examId, r.n]));
+  const allCoursesTotal = examCounts.reduce((s, r) => s + r.n, 0);
   const queueCount = QUEUE.reduce((s, st) => s + (stage.get(st) ?? 0), 0);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
@@ -235,15 +242,15 @@ export default async function ReviewQueuePage({
 
       {/* Filters */}
       <form method="get" className="panel panel-pad flex flex-col gap-3 sm:flex-row sm:items-end">
-        <div className="sm:w-56">
+        <div className="sm:w-72">
           <label className="label text-xs" htmlFor="f-exam">
             Course
           </label>
           <select id="f-exam" name="exam" defaultValue={sp.exam ?? ""} className="field text-xs">
-            <option value="">All courses</option>
+            <option value="">All courses ({allCoursesTotal.toLocaleString()})</option>
             {allExams.map((e) => (
               <option key={e.id} value={e.slug}>
-                {e.name}
+                {e.name} ({(countByExam.get(e.id) ?? 0).toLocaleString()})
               </option>
             ))}
           </select>
