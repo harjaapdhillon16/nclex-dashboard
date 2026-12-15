@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { can, requirePermission } from "@/lib/permissions";
 import { ne, and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
-import { Check, Copy, Pencil, PlusCircle, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy, Pencil, PlusCircle, Trash2 } from "lucide-react";
 import { db } from "@/lib/db";
 import { exams, questionReviews, questions, QUESTION_STATUSES, type QuestionStatus } from "@/lib/db/schema";
 import { DIFFICULTIES, QUESTION_TYPE_LABELS, type QuestionType } from "@/lib/questions/types";
@@ -68,6 +68,19 @@ const MOVES: Record<QuestionStatus, { to: QuestionStatus; label: string; primary
 
 const PAGE_SIZE = 40;
 
+/** Build page numbers with ellipses, e.g. [1, "…", 4, 5, 6, "…", 20]. */
+function pageWindow(current: number, total: number): (number | "…")[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages: (number | "…")[] = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) pages.push("…");
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (end < total - 1) pages.push("…");
+  pages.push(total);
+  return pages;
+}
+
 type Opt = { id: string; text: string };
 
 function Preview({ type, content, answer }: { type: string; content: unknown; answer: unknown }) {
@@ -106,7 +119,7 @@ function Preview({ type, content, answer }: { type: string; content: unknown; an
 export default async function ReviewQueuePage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; exam?: string; q?: string; source?: string; saved?: string; error?: string; translated?: string; translateFailed?: string; translate?: string }>;
+  searchParams: Promise<{ status?: string; exam?: string; q?: string; source?: string; page?: string; saved?: string; error?: string; translated?: string; translateFailed?: string; translate?: string }>;
 }) {
   const sp = await searchParams;
   const staff = await requirePermission("questions", "view");
@@ -117,6 +130,8 @@ export default async function ReviewQueuePage({
   const selectedExam = sp.exam ? allExams.find((e) => e.slug === sp.exam) : undefined;
   const status = sp.status ?? "queue";
   const search = sp.q?.trim();
+  const parsedPage = Number(sp.page);
+  const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.floor(parsedPage) : 1;
 
   const base: SQL[] = [];
   if (selectedExam) base.push(eq(questions.examId, selectedExam.id));
@@ -130,7 +145,13 @@ export default async function ReviewQueuePage({
   const where = conds.length ? and(...conds) : undefined;
 
   const [qList, [{ total }], stageCounts, recentReviews] = await Promise.all([
-    db.select().from(questions).where(where).orderBy(desc(questions.updatedAt), desc(questions.id)).limit(PAGE_SIZE),
+    db
+      .select()
+      .from(questions)
+      .where(where)
+      .orderBy(desc(questions.updatedAt), desc(questions.id))
+      .limit(PAGE_SIZE)
+      .offset((page - 1) * PAGE_SIZE),
     db.select({ total: sql<number>`count(*)::int` }).from(questions).where(where),
     db
       .select({ status: questions.status, n: sql<number>`count(*)::int` })
@@ -153,12 +174,19 @@ export default async function ReviewQueuePage({
   ]);
   const stage = new Map(stageCounts.map((r) => [r.status, r.n]));
   const queueCount = QUEUE.reduce((s, st) => s + (stage.get(st) ?? 0), 0);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(total, page * PAGE_SIZE);
 
-  const href = (over: { status?: string }) => {
+  const href = (over: { status?: string; page?: number }) => {
     const p = new URLSearchParams();
     if (sp.exam) p.set("exam", sp.exam);
+    if (sp.source) p.set("source", sp.source);
     if (search) p.set("q", search);
-    if (over.status && over.status !== "queue") p.set("status", over.status);
+    const nextStatus = over.status !== undefined ? over.status : status;
+    if (nextStatus && nextStatus !== "queue") p.set("status", nextStatus);
+    const nextPage = over.page ?? (over.status !== undefined ? 1 : page);
+    if (nextPage > 1) p.set("page", String(nextPage));
     const s = p.toString();
     return `/admin/questions${s ? `?${s}` : ""}`;
   };
@@ -272,13 +300,37 @@ export default async function ReviewQueuePage({
 
       {/* Questions */}
       <section className="space-y-3">
-        <p className="text-xs muted">
-          {total === 0
-            ? "Nothing here."
-            : total > PAGE_SIZE
-              ? `Showing the ${PAGE_SIZE} most recently updated of ${total}. Narrow the filters to see others.`
-              : `${total} question${total === 1 ? "" : "s"}`}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs muted">
+            {total === 0
+              ? "Nothing here."
+              : total > PAGE_SIZE
+                ? `Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${total.toLocaleString()} questions (page ${page.toLocaleString()} of ${totalPages.toLocaleString()}).`
+                : `${total.toLocaleString()} question${total === 1 ? "" : "s"}`}
+          </p>
+          {totalPages > 1 && (
+            <div className="flex items-center gap-1.5 text-xs">
+              {page > 1 ? (
+                <Link href={href({ page: page - 1 })} className="btn btn-secondary btn-sm">
+                  <ChevronLeft className="h-3.5 w-3.5" /> Previous
+                </Link>
+              ) : (
+                <span className="btn btn-secondary btn-sm pointer-events-none opacity-45">
+                  <ChevronLeft className="h-3.5 w-3.5" /> Previous
+                </span>
+              )}
+              {page < totalPages ? (
+                <Link href={href({ page: page + 1 })} className="btn btn-secondary btn-sm">
+                  Next <ChevronRight className="h-3.5 w-3.5" />
+                </Link>
+              ) : (
+                <span className="btn btn-secondary btn-sm pointer-events-none opacity-45">
+                  Next <ChevronRight className="h-3.5 w-3.5" />
+                </span>
+              )}
+            </div>
+          )}
+        </div>
 
         {qList.map((q) => {
           const ex = examById.get(q.examId);
@@ -373,10 +425,86 @@ export default async function ReviewQueuePage({
 
         {qList.length === 0 && (
           <div className="panel panel-pad text-sm muted">
-            {status === "queue"
-              ? "The queue is clear. Import questions or generate drafts to add more."
-              : "No questions match these filters."}
+            {total > 0 && page > totalPages ? (
+              <>
+                Page {page.toLocaleString()} is beyond the last page ({totalPages.toLocaleString()}).{" "}
+                <Link href={href({ page: totalPages })} className="text-accent underline">
+                  Go to last page
+                </Link>
+              </>
+            ) : status === "queue" ? (
+              "The queue is clear. Import questions or generate drafts to add more."
+            ) : (
+              "No questions match these filters."
+            )}
           </div>
+        )}
+
+        {totalPages > 1 && (
+          <nav aria-label="Pagination" className="panel panel-pad flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className="muted">
+              Page {page.toLocaleString()} of {totalPages.toLocaleString()} ({total.toLocaleString()} total)
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {page > 1 ? (
+                <Link href={href({ page: page - 1 })} className="btn btn-secondary btn-sm">
+                  <ChevronLeft className="h-3.5 w-3.5" /> Previous
+                </Link>
+              ) : (
+                <span className="btn btn-secondary btn-sm pointer-events-none opacity-45">
+                  <ChevronLeft className="h-3.5 w-3.5" /> Previous
+                </span>
+              )}
+              {pageWindow(Math.min(page, totalPages), totalPages).map((item, idx) =>
+                item === "…" ? (
+                  <span key={`e-${idx}`} className="px-1.5 muted select-none">
+                    …
+                  </span>
+                ) : (
+                  <Link
+                    key={item}
+                    href={href({ page: item })}
+                    aria-current={item === page ? "page" : undefined}
+                    className={`rounded-lg border px-2.5 py-1.5 font-medium ${
+                      item === page ? "border-accent bg-accent text-white" : "border-border hover:bg-muted"
+                    }`}
+                  >
+                    {item.toLocaleString()}
+                  </Link>
+                ),
+              )}
+              {page < totalPages ? (
+                <Link href={href({ page: page + 1 })} className="btn btn-secondary btn-sm">
+                  Next <ChevronRight className="h-3.5 w-3.5" />
+                </Link>
+              ) : (
+                <span className="btn btn-secondary btn-sm pointer-events-none opacity-45">
+                  Next <ChevronRight className="h-3.5 w-3.5" />
+                </span>
+              )}
+            </div>
+            <form method="get" className="flex items-center gap-1.5">
+              {sp.exam && <input type="hidden" name="exam" value={sp.exam} />}
+              {status !== "queue" && <input type="hidden" name="status" value={status} />}
+              {search && <input type="hidden" name="q" value={search} />}
+              {sp.source && <input type="hidden" name="source" value={sp.source} />}
+              <label htmlFor="jump-page" className="muted">
+                Go to
+              </label>
+              <input
+                id="jump-page"
+                name="page"
+                type="number"
+                min={1}
+                max={totalPages}
+                defaultValue={page}
+                className="field w-20 py-1 text-xs"
+              />
+              <button type="submit" className="btn btn-secondary btn-sm">
+                Go
+              </button>
+            </form>
+          </nav>
         )}
       </section>
 
