@@ -11,6 +11,7 @@ import { getReadinessConfig, getReadinessOrder, expandReadinessOrder, READINESS_
 import { CAT_EXAM_COUNT, catExamTitle } from "@/lib/cat-exams";
 import type { ScoringModel } from "@/lib/seed/catalog";
 import { pinVersions, withPinnedVersions } from "@/lib/question-pins";
+import { FOCUS_TAGS } from "@/lib/labels";
 
 export type Exam = typeof exams.$inferSelect;
 type Q = typeof questions.$inferSelect;
@@ -145,8 +146,12 @@ export async function createTest(userId: string, exam: Exam, kind: TestKind, cfg
     ids = await buildBalanced(exam, userId, 100, true);
     timeLimitSec = cfg.mode === "tutor" ? null : (cfg.timeLimitMin ?? 150) * 60;
   } else if (kind === "mock" && cfg.adaptive && exam.questionTypes.length) {
-    const pool = await db.select({ id: questions.id, difficulty: questions.difficulty, categoryId: questions.categoryId }).from(questions).where(baseConds(exam, { ...cfg, count: 0 }, userId));
-    const maxQ = Math.min(exam.mockQuestionCount, pool.length);
+    const cond = baseConds(exam, { ...cfg, count: 0 }, userId);
+    const [[{ n: poolCount }], pool] = await Promise.all([
+      db.select({ n: sql<number>`count(*)::int` }).from(questions).where(cond),
+      db.select({ id: questions.id, difficulty: questions.difficulty, categoryId: questions.categoryId }).from(questions).where(cond).orderBy(sql`random()`).limit(500),
+    ]);
+    const maxQ = Math.min(exam.mockQuestionCount, poolCount);
     const minQ = Math.min(Math.max(Math.round(maxQ * 0.55), 10), maxQ);
     adaptive = initCat(minQ, maxQ, (exam.scoring as { passingStandard?: number }).passingStandard ?? 0);
     const weights = await categoryWeights(exam);
@@ -163,8 +168,12 @@ export async function createTest(userId: string, exam: Exam, kind: TestKind, cfg
     const readiness = await getReadinessConfig();
     const caseBlocks = await pickCaseQuestionIds(exam, { count: 0, mode: "exam" }, 3);
     const caseIds = caseBlocks.flat();
-    const pool = await db.select({ id: questions.id, difficulty: questions.difficulty, categoryId: questions.categoryId }).from(questions).where(baseConds(exam, { ...cfg, count: 0 }, userId));
-    const maxQ = Math.min(readiness.max, pool.length + caseIds.length);
+    const cond = baseConds(exam, { ...cfg, count: 0 }, userId);
+    const [[{ n: poolCount }], pool] = await Promise.all([
+      db.select({ n: sql<number>`count(*)::int` }).from(questions).where(cond),
+      db.select({ id: questions.id, difficulty: questions.difficulty, categoryId: questions.categoryId }).from(questions).where(cond).orderBy(sql`random()`).limit(500),
+    ]);
+    const maxQ = Math.min(readiness.max, poolCount + caseIds.length);
     const minQ = Math.min(readiness.min, maxQ);
     const ramp = expandReadinessOrder(await getReadinessOrder());
     adaptive = initCat(minQ, maxQ, (exam.scoring as { passingStandard?: number }).passingStandard ?? 0, {
@@ -300,9 +309,19 @@ async function buildBalanced(exam: Exam, userId: string, total: number, withCase
   const caseN = caseBlocks.reduce((a, b) => a + b.length, 0);
   const need = Math.max(0, total - caseN);
   const weights = await categoryWeights(exam);
-  const pool = await db.select({ id: questions.id, categoryId: questions.categoryId, type: questions.type }).from(questions).where(and(eq(questions.examId, exam.id), eq(questions.status, "published"), isNull(questions.caseStudyId))).orderBy(sql`random()`);
+  const pool = await db
+    .select({ id: questions.id, categoryId: questions.categoryId, type: questions.type })
+    .from(questions)
+    .where(and(eq(questions.examId, exam.id), eq(questions.status, "published"), isNull(questions.caseStudyId)))
+    .orderBy(sql`random()`)
+    .limit(Math.max(need * 4, 600));
   const byCat = new Map<string, typeof pool>();
-  for (const q of pool) byCat.set(String(q.categoryId), [...(byCat.get(String(q.categoryId)) ?? []), q]);
+  for (const q of pool) {
+    const k = String(q.categoryId);
+    const arr = byCat.get(k);
+    if (arr) arr.push(q);
+    else byCat.set(k, [q]);
+  }
   const totalW = Object.values(weights).reduce((a, b) => a + b, 0) || 1;
   const chosen = new Set<number>();
   for (const [cat, w] of Object.entries(weights)) {
@@ -310,7 +329,11 @@ async function buildBalanced(exam: Exam, userId: string, total: number, withCase
     // prefer type variety: round-robin across types inside the category
     const qs = byCat.get(cat) ?? [];
     const byType = new Map<string, number[]>();
-    for (const q of qs) byType.set(q.type, [...(byType.get(q.type) ?? []), q.id]);
+    for (const q of qs) {
+      const arr = byType.get(q.type);
+      if (arr) arr.push(q.id);
+      else byType.set(q.type, [q.id]);
+    }
     const lanes = [...byType.values()];
     let taken = 0;
     while (taken < quota && lanes.some((l) => l.length)) {
@@ -792,21 +815,34 @@ export async function examAnalytics(userId: string, examId: number) {
 export type PoolCounts = { all: number; unused: number; incorrect: number; marked: number };
 export async function subjectPoolMatrix(userId: string, examId: number) {
   const rows = await db.execute<{ category_id: number | null; subject_id: number | null; total: number; unused: number; incorrect: number; marked: number }>(sql`
-    SELECT s.category_id, s.subject_id,
+    WITH ua AS (
+      SELECT question_id,
+        bool_or(response IS NOT NULL) AS answered,
+        bool_or(marked = true) AS ta_marked
+      FROM test_answers
+      WHERE user_id = ${userId}
+      GROUP BY question_id
+    ),
+    latest AS (
+      SELECT DISTINCT ON (question_id) question_id, is_correct
+      FROM test_answers
+      WHERE user_id = ${userId} AND is_correct IS NOT NULL
+      ORDER BY question_id, answered_at DESC NULLS LAST
+    ),
+    bm AS (
+      SELECT question_id FROM bookmarks WHERE user_id = ${userId}
+    )
+    SELECT q.category_id, q.subject_id,
       count(*)::int AS total,
-      count(*) FILTER (WHERE s.never_answered)::int AS unused,
-      count(*) FILTER (WHERE s.last_correct = false)::int AS incorrect,
-      count(*) FILTER (WHERE s.is_marked)::int AS marked
-    FROM (
-      SELECT q.category_id, q.subject_id,
-        NOT EXISTS (SELECT 1 FROM test_answers ta WHERE ta.user_id = ${userId} AND ta.question_id = q.id AND ta.response IS NOT NULL) AS never_answered,
-        (SELECT l.is_correct FROM test_answers l WHERE l.user_id = ${userId} AND l.question_id = q.id AND l.is_correct IS NOT NULL ORDER BY l.answered_at DESC NULLS LAST LIMIT 1) AS last_correct,
-        (EXISTS (SELECT 1 FROM bookmarks b WHERE b.user_id = ${userId} AND b.question_id = q.id)
-          OR EXISTS (SELECT 1 FROM test_answers mk WHERE mk.user_id = ${userId} AND mk.question_id = q.id AND mk.marked = true)) AS is_marked
-      FROM questions q
-      WHERE q.exam_id = ${examId} AND q.status = 'published' AND q.case_study_id IS NULL
-    ) s
-    GROUP BY s.category_id, s.subject_id`);
+      count(*) FILTER (WHERE NOT COALESCE(ua.answered, false))::int AS unused,
+      count(*) FILTER (WHERE latest.is_correct = false)::int AS incorrect,
+      count(*) FILTER (WHERE bm.question_id IS NOT NULL OR COALESCE(ua.ta_marked, false))::int AS marked
+    FROM questions q
+    LEFT JOIN ua ON ua.question_id = q.id
+    LEFT JOIN latest ON latest.question_id = q.id
+    LEFT JOIN bm ON bm.question_id = q.id
+    WHERE q.exam_id = ${examId} AND q.status = 'published' AND q.case_study_id IS NULL
+    GROUP BY q.category_id, q.subject_id`);
   return rows.rows.map((r) => ({
     categoryId: r.category_id == null ? null : Number(r.category_id),
     subjectId: r.subject_id == null ? null : Number(r.subject_id),
@@ -816,9 +852,15 @@ export async function subjectPoolMatrix(userId: string, examId: number) {
 
 /** Tags a student can filter a custom test by, with how many published questions carry each. */
 export async function focusTagCounts(examId: number) {
+  const wanted = FOCUS_TAGS.map((t) => t.tag);
+  if (!wanted.length) return new Map<string, number>();
+  const tagArr = sql`ARRAY[${sql.join(wanted.map((t) => sql`${t}`), sql`, `)}]::text[]`;
   const rows = await db.execute<{ tag: string; n: number }>(sql`
-    SELECT t AS tag, count(*)::int AS n FROM questions q, unnest(q.tags) t
+    SELECT t AS tag, count(*)::int AS n
+    FROM questions q, unnest(q.tags) t
     WHERE q.exam_id = ${examId} AND q.status = 'published' AND q.case_study_id IS NULL
+      AND q.tags && ${tagArr}
+      AND t = ANY(${tagArr})
     GROUP BY t`);
   return new Map(rows.rows.map((r) => [r.tag, Number(r.n)]));
 }

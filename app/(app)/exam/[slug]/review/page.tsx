@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { ArrowLeft } from "lucide-react";
+import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { db } from "@/lib/db";
 import { bookmarks, exams, notes, questions, testAnswers } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
@@ -9,18 +9,32 @@ import { taxonomyNames } from "@/lib/tests";
 import type { QuestionExtras, QuestionType } from "@/lib/questions/types";
 import { ReviewBankClient } from "./review-client";
 
+const PAGE_SIZE = 200;
+
 export default async function ExamReviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ page?: string; q?: string }>;
 }) {
   const { slug } = await params;
+  const sp = await searchParams;
   const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
 
-  // All lookups at once, and only the columns this page shows (full question rows are ~15 MB).
-  const [taxMap, allQuestions, userAnswers, userBookmarks, userNotes] = await Promise.all([
+  const parsedPage = Number(sp.page);
+  const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.floor(parsedPage) : 1;
+  const search = sp.q?.trim();
+
+  const conds = [eq(questions.examId, exam.id), eq(questions.status, "published")];
+  if (search) conds.push(or(ilike(questions.stem, `%${search}%`), ilike(questions.code, `%${search}%`))!);
+  const where = and(...conds);
+
+  // Paginated so large banks (50k–150k+ questions) stay well within Worker memory limits.
+  const [taxMap, [{ total }], pageQuestions] = await Promise.all([
     taxonomyNames(exam.id),
+    db.select({ total: sql<number>`count(*)::int` }).from(questions).where(where),
     db
       .select({
         id: questions.id,
@@ -39,16 +53,24 @@ export default async function ExamReviewPage({
         extras: sql<QuestionExtras | null>`jsonb_build_object('keyTakeaway', ${questions.extras}->'keyTakeaway')`,
       })
       .from(questions)
-      .where(and(eq(questions.examId, exam.id), eq(questions.status, "published")))
-      .orderBy(asc(questions.id)),
-    db
-      .select({ questionId: testAnswers.questionId, response: testAnswers.response, isCorrect: testAnswers.isCorrect, marked: testAnswers.marked })
-      .from(testAnswers)
-      .where(and(eq(testAnswers.userId, user.id), eq(testAnswers.submitted, true)))
-      .orderBy(desc(testAnswers.answeredAt)),
-    db.select({ questionId: bookmarks.questionId }).from(bookmarks).where(eq(bookmarks.userId, user.id)),
-    db.select({ questionId: notes.questionId, body: notes.body }).from(notes).where(eq(notes.userId, user.id)),
+      .where(where)
+      .orderBy(asc(questions.id))
+      .limit(PAGE_SIZE)
+      .offset((page - 1) * PAGE_SIZE),
   ]);
+
+  const pageIds = pageQuestions.map((q) => q.id);
+  const [userAnswers, userBookmarks, userNotes] = pageIds.length
+    ? await Promise.all([
+        db
+          .select({ questionId: testAnswers.questionId, response: testAnswers.response, isCorrect: testAnswers.isCorrect, marked: testAnswers.marked })
+          .from(testAnswers)
+          .where(and(eq(testAnswers.userId, user.id), eq(testAnswers.submitted, true), inArray(testAnswers.questionId, pageIds)))
+          .orderBy(desc(testAnswers.answeredAt)),
+        db.select({ questionId: bookmarks.questionId }).from(bookmarks).where(and(eq(bookmarks.userId, user.id), inArray(bookmarks.questionId, pageIds))),
+        db.select({ questionId: notes.questionId, body: notes.body }).from(notes).where(and(eq(notes.userId, user.id), inArray(notes.questionId, pageIds))),
+      ])
+    : [[], [], []];
 
   const latestByQ = new Map<number, (typeof userAnswers)[number]>();
   for (const a of userAnswers) {
@@ -56,10 +78,9 @@ export default async function ExamReviewPage({
   }
 
   const bmSet = new Set(userBookmarks.map((b) => b.questionId));
-
   const noteMap = new Map(userNotes.map((n) => [n.questionId, n.body]));
 
-  const rows = allQuestions.map((q) => {
+  const rows = pageQuestions.map((q) => {
     const attempt = latestByQ.get(q.id);
     const extras = (q.extras ?? {}) as QuestionExtras;
     return {
@@ -85,6 +106,17 @@ export default async function ExamReviewPage({
     };
   });
 
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(total, page * PAGE_SIZE);
+  const pageHref = (p: number) => {
+    const qs = new URLSearchParams();
+    if (search) qs.set("q", search);
+    if (p > 1) qs.set("page", String(p));
+    const s = qs.toString();
+    return `/exam/${exam.slug}/review${s ? `?${s}` : ""}`;
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -101,7 +133,63 @@ export default async function ExamReviewPage({
         </p>
       </div>
 
+      {total > PAGE_SIZE && (
+        <div className="panel panel-pad flex flex-wrap items-center justify-between gap-3 text-xs">
+          <form method="get" className="flex flex-1 items-center gap-2 min-w-[220px]">
+            <input
+              name="q"
+              defaultValue={search ?? ""}
+              placeholder={`Search all ${total.toLocaleString()} questions by keyword or code…`}
+              className="field text-xs flex-1"
+            />
+            <button type="submit" className="btn btn-primary btn-sm">
+              Search bank
+            </button>
+            {search && (
+              <Link href={`/exam/${exam.slug}/review`} className="btn btn-secondary btn-sm">
+                Clear
+              </Link>
+            )}
+          </form>
+          <div className="flex items-center gap-2">
+            <span className="muted">
+              {rangeStart.toLocaleString()}–{rangeEnd.toLocaleString()} of {total.toLocaleString()} (page {page.toLocaleString()} / {totalPages.toLocaleString()})
+            </span>
+            {page > 1 && (
+              <Link href={pageHref(page - 1)} className="btn btn-secondary btn-sm">
+                <ChevronLeft className="h-3.5 w-3.5" /> Prev
+              </Link>
+            )}
+            {page < totalPages && (
+              <Link href={pageHref(page + 1)} className="btn btn-secondary btn-sm">
+                Next <ChevronRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
       <ReviewBankClient examSlug={exam.slug} items={rows} />
+
+      {totalPages > 1 && (
+        <nav aria-label="Question bank pages" className="panel panel-pad flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span className="muted">
+            Page {page.toLocaleString()} of {totalPages.toLocaleString()} ({total.toLocaleString()} questions)
+          </span>
+          <div className="flex items-center gap-2">
+            {page > 1 && (
+              <Link href={pageHref(page - 1)} className="btn btn-secondary btn-sm">
+                <ChevronLeft className="h-3.5 w-3.5" /> Previous
+              </Link>
+            )}
+            {page < totalPages && (
+              <Link href={pageHref(page + 1)} className="btn btn-secondary btn-sm">
+                Next <ChevronRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

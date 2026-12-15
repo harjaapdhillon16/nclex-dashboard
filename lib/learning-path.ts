@@ -222,25 +222,39 @@ export async function getLearningPath(
       b_omitted: number;
       b_unused: number;
     }>(sql`
-      SELECT s.category_id, s.subject_id,
+      WITH ua AS (
+        SELECT ta.question_id,
+          bool_or(ta.response IS NOT NULL) AS answered,
+          bool_or(ta.marked = true) AS ta_marked,
+          bool_or(ta.response IS NULL AND st.status = 'completed') AS was_skipped
+        FROM test_answers ta
+        LEFT JOIN tests st ON st.id = ta.test_id
+        WHERE ta.user_id = ${userId}
+        GROUP BY ta.question_id
+      ),
+      latest AS (
+        SELECT DISTINCT ON (question_id) question_id, is_correct
+        FROM test_answers
+        WHERE user_id = ${userId} AND is_correct IS NOT NULL
+        ORDER BY question_id, answered_at DESC NULLS LAST
+      ),
+      bm AS (
+        SELECT question_id FROM bookmarks WHERE user_id = ${userId}
+      )
+      SELECT q.category_id, q.subject_id,
         count(*)::int AS total,
-        count(*) FILTER (WHERE s.never_answered)::int AS unused,
-        count(*) FILTER (WHERE s.last_correct = false)::int AS incorrect,
-        count(*) FILTER (WHERE s.is_marked)::int AS marked,
-        count(*) FILTER (WHERE s.last_correct = true)::int AS b_correct,
-        count(*) FILTER (WHERE s.last_correct = false)::int AS b_incorrect,
-        count(*) FILTER (WHERE s.last_correct IS NULL AND s.was_skipped)::int AS b_omitted,
-        count(*) FILTER (WHERE s.last_correct IS NULL AND NOT s.was_skipped)::int AS b_unused
-      FROM (
-        SELECT q.category_id, q.subject_id,
-          NOT EXISTS (SELECT 1 FROM test_answers ta WHERE ta.user_id = ${userId} AND ta.question_id = q.id AND ta.response IS NOT NULL) AS never_answered,
-          (SELECT l.is_correct FROM test_answers l WHERE l.user_id = ${userId} AND l.question_id = q.id AND l.is_correct IS NOT NULL ORDER BY l.answered_at DESC NULLS LAST LIMIT 1) AS last_correct,
-          EXISTS (SELECT 1 FROM test_answers sk JOIN tests st ON st.id = sk.test_id WHERE sk.user_id = ${userId} AND sk.question_id = q.id AND sk.response IS NULL AND st.status = 'completed') AS was_skipped,
-          (EXISTS (SELECT 1 FROM bookmarks b WHERE b.user_id = ${userId} AND b.question_id = q.id)
-            OR EXISTS (SELECT 1 FROM test_answers mk WHERE mk.user_id = ${userId} AND mk.question_id = q.id AND mk.marked = true)) AS is_marked
-        FROM questions q
-        WHERE q.exam_id = ${exam.id} AND q.status = 'published' AND q.case_study_id IS NULL
-      ) s
+        count(*) FILTER (WHERE NOT COALESCE(ua.answered, false))::int AS unused,
+        count(*) FILTER (WHERE latest.is_correct = false)::int AS incorrect,
+        count(*) FILTER (WHERE bm.question_id IS NOT NULL OR COALESCE(ua.ta_marked, false))::int AS marked,
+        count(*) FILTER (WHERE latest.is_correct = true)::int AS b_correct,
+        count(*) FILTER (WHERE latest.is_correct = false)::int AS b_incorrect,
+        count(*) FILTER (WHERE latest.is_correct IS NULL AND COALESCE(ua.was_skipped, false))::int AS b_omitted,
+        count(*) FILTER (WHERE latest.is_correct IS NULL AND NOT COALESCE(ua.was_skipped, false))::int AS b_unused
+      FROM questions q
+      LEFT JOIN ua ON ua.question_id = q.id
+      LEFT JOIN latest ON latest.question_id = q.id
+      LEFT JOIN bm ON bm.question_id = q.id
+      WHERE q.exam_id = ${exam.id} AND q.status = 'published' AND q.case_study_id IS NULL
       GROUP BY 1, 2`),
     // Resume an unfinished test before suggesting anything else.
     db
@@ -316,8 +330,11 @@ export async function getLearningPath(
       topicQuestionCount: m.topicId ? (qByTopic.get(m.topicId) ?? 0) : 0,
     };
     const unitId = m.topicId != null ? topicUnit.get(m.topicId) : undefined;
-    if (unitId != null) lessonsByUnit.set(unitId, [...(lessonsByUnit.get(unitId) ?? []), lesson]);
-    else looseLessons.push(lesson);
+    if (unitId != null) {
+      const list = lessonsByUnit.get(unitId);
+      if (list) list.push(lesson);
+      else lessonsByUnit.set(unitId, [lesson]);
+    } else looseLessons.push(lesson);
   }
   for (const list of lessonsByUnit.values()) {
     list.sort((a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9));
@@ -372,7 +389,11 @@ export async function getLearningPath(
   }
 
   const topicsByUnit = new Map<number, number[]>();
-  for (const [tid, uid] of topicUnit) topicsByUnit.set(uid, [...(topicsByUnit.get(uid) ?? []), tid]);
+  for (const [tid, uid] of topicUnit) {
+    const arr = topicsByUnit.get(uid);
+    if (arr) arr.push(tid);
+    else topicsByUnit.set(uid, [tid]);
+  }
 
   const units: Unit[] = unitRows
     .map((u) => {
