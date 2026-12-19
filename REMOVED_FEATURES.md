@@ -5,6 +5,22 @@ Newest entries go at the top. To restore anything, check out the files from the 
 
 ---
 
+## 2026-12-19 11:16 IST: Learner sidebar rebuilt per course type (prototype layout)
+
+**Requested by:** client (from the `qrexq-exam-dashboards.html` prototype)  
+**Where:** learner sidebar, `components/app-shell.tsx` (menu now built in `components/exam-menu.ts`)  
+**Last version with it:** commit `d7753ea` (`git show d7753ea:components/app-shell.tsx`, the `navGroups` block)
+
+The sidebar groups are now **Practice, Review, Resources, Help**, and the items depend on the course type: licensing exams, coursework banks (Clinical Math, Nursing School, Preclinical, Clinical, Dental Anatomy, Dental Sciences, EBM, Legal) or English tests (by skill). Every page that existed is still there; these sidebar links were removed or moved:
+
+| # | What changed | Where it was | Now |
+|---|---|---|---|
+| 1 | **"Readiness exam" link for coursework and English courses** | Study group, all courses | Shown only for licensing exams. The page still works at `/exam/<course>/assessments`. |
+| 2 | **"Cheat sheets" link for coursework courses** | Study group, when the course had sheets | Not in the coursework menu (the prototype has none). English courses reach the same page as **Vocabulary**; licensing exams keep **Cheat Sheets**. |
+| 3 | **"Exams" link (institute exam papers)** | Study group, when papers were published | Listed on **Full-Length Tests** / **Mock Tests** (`/exam/<course>/practice?full=1`), which links to `/papers`. |
+| 4 | **"Lessons & videos" (all materials in one list)** | Study group | Split into **Videos**, **Study Books / Study Guides / Notes** (filtered views of the same page). The unfiltered list is still at `/exam/<course>/study`. |
+| 5 | **"Home", "Question bank", "Review my answers", "Ask the AI tutor" renamed** | Study / Review / Resources | Now **Dashboard**, **Create Custom Test** (same `/create` page), **Question Bank** (same `/review` page) and **AI Tutor**. |
+
 ## 2026-12-10 18:57 IST: Readiness page replaced by "CAT Readiness Exams"
 
 **Requested by:** client  

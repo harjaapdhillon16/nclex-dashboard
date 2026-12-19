@@ -16,7 +16,7 @@ export default async function ExamReviewPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ page?: string; q?: string }>;
+  searchParams: Promise<{ page?: string; q?: string; saved?: string }>;
 }) {
   const { slug } = await params;
   const sp = await searchParams;
@@ -29,6 +29,9 @@ export default async function ExamReviewPage({
 
   const conds = [eq(questions.examId, exam.id), eq(questions.status, "published")];
   if (search) conds.push(or(ilike(questions.stem, `%${search}%`), ilike(questions.code, `%${search}%`))!);
+  // "Saved Questions" in the sidebar: only the questions this learner bookmarked.
+  const savedOnly = sp.saved === "1";
+  if (savedOnly) conds.push(inArray(questions.id, db.select({ id: bookmarks.questionId }).from(bookmarks).where(eq(bookmarks.userId, user.id))));
   const where = and(...conds);
 
   // Paginated so large banks (50k–150k+ questions) stay well within Worker memory limits.
@@ -112,6 +115,7 @@ export default async function ExamReviewPage({
   const pageHref = (p: number) => {
     const qs = new URLSearchParams();
     if (search) qs.set("q", search);
+    if (savedOnly) qs.set("saved", "1");
     if (p > 1) qs.set("page", String(p));
     const s = qs.toString();
     return `/exam/${exam.slug}/review${s ? `?${s}` : ""}`;
@@ -127,11 +131,21 @@ export default async function ExamReviewPage({
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to {exam.shortName} Dashboard
         </Link>
-        <h1 className="text-2xl font-bold tracking-tight">{exam.name} — Question Bank &amp; Review System</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{savedOnly ? `${exam.name} — Saved Questions` : <>{exam.name} — Question Bank &amp; Review System</>}</h1>
         <p className="text-xs sm:text-sm muted">
-          Search and filter by keyword, question ID, topic, subject, body system, difficulty, question type, clinical concept, answered status, or NGN format.
+          {savedOnly
+            ? "Questions you saved with the bookmark button. Open one to study its rationale, or remove the bookmark to take it off this list."
+            : "Search and filter by keyword, question ID, topic, subject, body system, difficulty, question type, clinical concept, answered status, or NGN format."}
         </p>
       </div>
+
+      {savedOnly && total === 0 ? (
+        <div className="panel panel-pad space-y-2 text-center">
+          <p className="text-base font-bold">No saved questions yet</p>
+          <p className="text-sm muted">Tap the bookmark on any question in the Question Bank or during a test to save it here.</p>
+          <Link href={`/exam/${exam.slug}/review`} className="btn btn-primary btn-sm">Open the Question Bank</Link>
+        </div>
+      ) : null}
 
       {total > PAGE_SIZE && (
         <div className="panel panel-pad flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -145,8 +159,9 @@ export default async function ExamReviewPage({
             <button type="submit" className="btn btn-primary btn-sm">
               Search bank
             </button>
+            {savedOnly && <input type="hidden" name="saved" value="1" />}
             {search && (
-              <Link href={`/exam/${exam.slug}/review`} className="btn btn-secondary btn-sm">
+              <Link href={`/exam/${exam.slug}/review${savedOnly ? "?saved=1" : ""}`} className="btn btn-secondary btn-sm">
                 Clear
               </Link>
             )}

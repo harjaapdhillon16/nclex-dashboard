@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { enrollments, exams, medicalImages, notifications, studyMaterials, taxonomy, users, examPapers } from "@/lib/db/schema";
+import { enrollments, examCategories, exams, medicalImages, notifications, studyMaterials, taxonomy, users, examPapers } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { getAccess } from "@/lib/access";
 import type { ShellExam, ShellUser } from "@/components/app-shell";
@@ -18,9 +18,11 @@ export async function getShellData() {
       name: exams.name,
       shortName: exams.shortName,
       features: exams.features,
+      categorySlug: examCategories.slug,
     })
     .from(enrollments)
     .innerJoin(exams, eq(exams.id, enrollments.examId))
+    .innerJoin(examCategories, eq(examCategories.id, exams.categoryId))
     .where(and(eq(enrollments.userId, user.id), eq(exams.status, "published")))
     .orderBy(asc(exams.displayOrder));
 
@@ -29,6 +31,7 @@ export async function getShellData() {
     slug: r.slug,
     name: r.name,
     shortName: r.shortName,
+    categorySlug: r.categorySlug,
     hasCases: !!r.features?.caseStudies,
   });
   let enrolledExams: ShellExam[] = enrolledRows.map(toShell);
@@ -40,8 +43,10 @@ export async function getShellData() {
         name: exams.name,
         shortName: exams.shortName,
         features: exams.features,
+        categorySlug: examCategories.slug,
       })
       .from(exams)
+      .innerJoin(examCategories, eq(examCategories.id, exams.categoryId))
       .where(eq(exams.status, "published"))
       .orderBy(asc(exams.displayOrder))
       .limit(4);
@@ -119,9 +124,20 @@ export async function getShellData() {
     .from(notifications)
     .where(and(eq(notifications.userId, user.id), sql`${notifications.readAt} is null`));
 
+  // Every published course, light data only (no counts), so the sidebar can follow a course the learner
+  // opens before the shell reloads its enrolled list.
+  const catalogRows = await db
+    .select({ id: exams.id, slug: exams.slug, name: exams.name, shortName: exams.shortName, features: exams.features, categorySlug: examCategories.slug })
+    .from(exams)
+    .innerJoin(examCategories, eq(examCategories.id, exams.categoryId))
+    .where(eq(exams.status, "published"))
+    .orderBy(asc(exams.displayOrder));
+  const catalogExams: ShellExam[] = catalogRows.map(toShell);
+
   return {
     user,
     shellUser,
+    catalogExams,
     access,
     unreadNotifications: Number(unreadRow?.n ?? 0),
     enrolledExams,

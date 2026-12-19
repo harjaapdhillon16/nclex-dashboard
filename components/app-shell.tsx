@@ -10,29 +10,22 @@ import {
   ArrowRight,
   BarChart3,
   Bell,
-  Bot,
   BookOpen,
-  CalendarDays,
   ChevronDown,
   CheckSquare,
   ClipboardCheck,
-  ClipboardList,
   FileSpreadsheet,
   MessageSquareQuote,
   ShieldCheck,
   Trash2,
   History,
-  FileText,
   FlaskConical,
   FolderTree,
   GraduationCap,
   Images,
-  Layers,
-  Library,
   LogOut,
   Menu,
   Moon,
-  PenLine,
   Plus,
   Settings,
   ShieldAlert,
@@ -41,9 +34,10 @@ import {
   Type,
   User,
   Users,
-  X, Wallet, BadgePercent, Ticket, Receipt, Languages, FileCheck2 } from "lucide-react";
+  X, Wallet, BadgePercent, Ticket, Receipt, Languages } from "lucide-react";
 import { logoutAction } from "@/app/(auth)/actions";
 import { usePendingPath } from "@/components/nav-progress";
+import { buildExamMenu, matchScore } from "@/components/exam-menu";
 
 export type ShellUser = {
   id: string;
@@ -93,6 +87,7 @@ const ADD_COURSE = "__add__";
 export function AppShell({
   user,
   enrolledExams,
+  catalogExams = [],
   access,
   unreadNotifications = 0,
   activeExamSlug,
@@ -100,6 +95,8 @@ export function AppShell({
 }: {
   user: ShellUser;
   enrolledExams: ShellExam[];
+  /** Every published course (light data), so a course opened from anywhere shows in the sidebar. */
+  catalogExams?: ShellExam[];
   access: ShellAccess;
   unreadNotifications?: number;
   activeExamSlug?: string;
@@ -152,10 +149,19 @@ export function AppShell({
   // Sidebar dropdowns the learner opened or closed by hand (otherwise the active one is open).
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const currentExam =
-    enrolledExams.find((e) => e.slug === activeExamSlug) ??
-    enrolledExams.find((e) => pathname.includes(`/exam/${e.slug}`)) ??
-    enrolledExams[0] ?? { id: 0, slug: "nclex-rn", name: "NCLEX-RN", shortName: "NCLEX-RN" };
+  // The course in the address (/exam/<slug>/…) decides the sidebar. The shell's course list is loaded once and
+  // is not reloaded on in-app navigation, so a course just opened (and enrolled) may be missing from it: fall back
+  // to the full catalogue, and remember the last course for pages outside /exam (dashboard, profile, …).
+  const pathSlug = activeExamSlug ?? pathname.match(/^\/exam\/([^/?#]+)/)?.[1];
+  const [lastSlug, setLastSlug] = useState<string | undefined>(pathSlug);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (pathSlug) setLastSlug(pathSlug);
+  }, [pathSlug]);
+  const wantedSlug = pathSlug ?? lastSlug;
+  const findExam = (slug?: string) => (slug ? enrolledExams.find((e) => e.slug === slug) ?? catalogExams.find((e) => e.slug === slug) : undefined);
+  const currentExam = findExam(wantedSlug) ?? enrolledExams[0] ?? { id: 0, slug: "nclex-rn", name: "NCLEX-RN", shortName: "NCLEX-RN" };
+  const courseOptions = enrolledExams.some((e) => e.slug === currentExam.slug) ? enrolledExams : [currentExam, ...enrolledExams];
 
   const isStaff = user.role !== "student";
   const inAdmin = pathname.startsWith("/admin");
@@ -209,48 +215,20 @@ export function AppShell({
 
   const slug = currentExam.slug;
 
-  // Grouped like a modern QBank: Home, then STUDY, REVIEW and RESOURCES.
   type NavItem = { href: string; label: string; icon: typeof Activity; children?: NavChild[]; module?: string };
-  const homeNav: NavItem = { href: `/exam/${slug}`, label: "Home", icon: Activity };
-  const navGroups: { title: string; items: NavItem[] }[] = [
-    {
-      title: "Study",
-      items: [
-        {
-          href: `/exam/${slug}/learn`,
-          label: "Subjects",
-          icon: GraduationCap,
-          children: currentExam.units?.length
-            ? [{ href: `/exam/${slug}/learn`, label: "All subjects" }, ...currentExam.units.map((u) => ({ href: `/exam/${slug}/learn/${u.id}`, label: u.name }))]
-            : undefined,
-        },
-        ...(currentExam.hasCases ? [{ href: `/exam/${slug}/cases`, label: "Case studies", icon: FlaskConical }] : []),
-        { href: `/exam/${slug}/create`, label: "Question bank", icon: PenLine },
-        { href: `/exam/${slug}/assessments`, label: "Readiness exam", icon: ClipboardCheck },
-        ...(currentExam.hasPapers ? [{ href: `/exam/${slug}/papers`, label: "Exams", icon: FileCheck2 }] : []),
-        ...(slug === "nclex-rn" ? [{ href: `/exam/${slug}/topics`, label: "Study book", icon: Library }] : []),
-        { href: `/exam/${slug}/study`, label: "Lessons & videos", icon: BookOpen },
-        ...(currentExam.hasCheatSheets ? [{ href: `/exam/${slug}/cheat-sheets`, label: "Cheat sheets", icon: FileText }] : []),
-        { href: `/exam/${slug}/flashcards`, label: "Flashcards", icon: Layers },
-        ...(currentExam.hasImages ? [{ href: `/exam/${slug}/images`, label: "Medical images", icon: Images }] : []),
-      ],
-    },
-    {
-      title: "Review",
-      items: [
-        { href: `/exam/${slug}/tests`, label: "Previous tests", icon: ClipboardList },
-        { href: `/exam/${slug}/analytics`, label: "Performance", icon: BarChart3 },
-        { href: `/exam/${slug}/review`, label: "Review my answers", icon: CheckSquare },
-      ],
-    },
-    {
-      title: "Resources",
-      items: [
-        { href: `/exam/${slug}/schedule`, label: "Study schedule", icon: CalendarDays },
-        { href: `/exam/${slug}/assistant`, label: "Ask the AI tutor", icon: Bot },
-      ],
-    },
-  ];
+  // Per-course menu (Practice, Review, Resources, Help), shaped by the course type; see components/exam-menu.ts.
+  const navGroups = buildExamMenu(currentExam);
+  // Exactly one item is highlighted: the link that matches the current address most closely.
+  const examHome = `/exam/${slug}`;
+  const activeExamHref = (() => {
+    const search = here.params.toString();
+    let best: { href: string; score: number } | null = null;
+    for (const item of navGroups.flatMap((g) => g.items)) {
+      const score = item.href === examHome ? (here.path === examHome ? 1 : -1) : matchScore(item.href, here.path, search);
+      if (score >= 0 && (!best || score > best.score)) best = { href: item.href, score };
+    }
+    return best?.href ?? null;
+  })();
   const adminNav: NavItem[] = [
     { module: "dashboard", href: "/admin", label: "Overview", icon: ShieldAlert },
     {
@@ -457,7 +435,7 @@ export function AppShell({
                 }}
                 className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-medium text-white outline-none focus:border-white/40"
               >
-                {enrolledExams.map((ex) => (
+                {courseOptions.map((ex) => (
                   <option key={ex.slug} value={ex.slug} className="text-slate-900">
                     {ex.name}
                   </option>
@@ -478,15 +456,15 @@ export function AppShell({
             </Link>
 
             <nav aria-label="Exam preparation" className="space-y-4">
-              {[{ title: "", items: [homeNav] }, ...navGroups].map((group) => (
-                <div key={group.title || "home"} className="space-y-0.5">
+              {navGroups.map((group) => (
+                <div key={group.title} className="space-y-0.5">
                   {group.title && (
                     <div className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-muted">
                       {group.title}
                     </div>
                   )}
                   {group.items.map((item) =>
-                    renderNavItem(item, item.href === `/exam/${slug}` ? pathname === item.href : pathname.startsWith(item.href), onNavigate, true),
+                    renderNavItem(item, item.href === activeExamHref, onNavigate, true),
                   )}
                 </div>
               ))}
