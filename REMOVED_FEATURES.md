@@ -5,6 +5,22 @@ Newest entries go at the top. To restore anything, check out the files from the 
 
 ---
 
+## 2026-12-19 16:26 IST: Course home redesigned for every course except NCLEX-RN and NCLEX-PN
+
+**Requested by:** client (from the `qrexq-landing.html` prototype)  
+**Where:** course home `/exam/<course>`, `app/(app)/exam/[slug]/page.tsx` (new layout in `app/(app)/exam/[slug]/_course-dashboard.tsx`, styles under `.xd` in `app/tailwind.src.css`)  
+**Last version with it:** commit `a4c09ed` (`git show a4c09ed:"app/(app)/exam/[slug]/page.tsx"`)
+
+NCLEX-RN and NCLEX-PN keep the old home page unchanged. Every other course now shows the prototype's course dashboard: a greeting, six quick-action cards, four stat cards, Study Schedule, Subjects and the course's tests. These parts of the old home page are no longer on those courses' home pages; every page they linked to still works and is in the sidebar:
+
+| # | What was removed | Now |
+|---|---|---|
+| 1 | **Tiles: Create test, Readiness exam, Flashcards, Lessons & videos** | Sidebar: **Create Custom Test**, **Readiness Exam** (licensing only), **Flashcards**, **Videos / Study Books / Notes**. |
+| 2 | **"Your next step" banner** | No replacement on the page; the learning path is still at `/exam/<course>/learn`. |
+| 3 | **Question bank donut, readiness estimate and "Today" panels** | Replaced by the four stat cards (average score, questions done, readiness, days to exam). Full detail on **Performance**. |
+| 4 | **"Study by question type" rows (standalone questions, case studies, readiness exam, timed mocks, institute exams)** | The **{course} tests** list starts practice, timed and full-length tests directly; institute exams are listed there too. Case studies stay in the sidebar where the course has them. |
+| 5 | **"Resources" rows (lessons, cheat sheets, flashcards, review my answers)** | Sidebar **Resources** and **Question Bank**. |
+
 ## 2026-12-19 11:16 IST: Learner sidebar rebuilt per course type (prototype layout)
 
 **Requested by:** client (from the `qrexq-exam-dashboards.html` prototype)  
