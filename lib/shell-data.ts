@@ -19,6 +19,7 @@ export async function getShellData() {
       shortName: exams.shortName,
       features: exams.features,
       categorySlug: examCategories.slug,
+        categoryName: examCategories.name,
     })
     .from(enrollments)
     .innerJoin(exams, eq(exams.id, enrollments.examId))
@@ -32,6 +33,7 @@ export async function getShellData() {
     name: r.name,
     shortName: r.shortName,
     categorySlug: r.categorySlug,
+    categoryName: r.categoryName,
     hasCases: !!r.features?.caseStudies,
   });
   let enrolledExams: ShellExam[] = enrolledRows.map(toShell);
@@ -44,6 +46,7 @@ export async function getShellData() {
         shortName: exams.shortName,
         features: exams.features,
         categorySlug: examCategories.slug,
+        categoryName: examCategories.name,
       })
       .from(exams)
       .innerJoin(examCategories, eq(examCategories.id, exams.categoryId))
@@ -127,7 +130,7 @@ export async function getShellData() {
   // Every published course, light data only (no counts), so the sidebar can follow a course the learner
   // opens before the shell reloads its enrolled list.
   const catalogRows = await db
-    .select({ id: exams.id, slug: exams.slug, name: exams.name, shortName: exams.shortName, features: exams.features, categorySlug: examCategories.slug })
+    .select({ id: exams.id, slug: exams.slug, name: exams.name, shortName: exams.shortName, features: exams.features, categorySlug: examCategories.slug, categoryName: examCategories.name })
     .from(exams)
     .innerJoin(examCategories, eq(examCategories.id, exams.categoryId))
     .where(eq(exams.status, "published"))
