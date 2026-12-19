@@ -7627,9 +7627,19 @@ button[data-busy]:not(.btn) > * {
   --xd-mint: #2ee6a6;
   color: #fff;
   background: radial-gradient(800px 460px at 90% -8%, #ff8a3d61, #0000 62%), radial-gradient(640px 560px at -10% 42%, #2ee6a629, #0000 62%), linear-gradient(165deg, #4b23c9, #7a35e0 55%, #c2358f);
-  border-radius: 28px;
-  padding: 22px 22px 34px;
-  box-shadow: 0 20px 50px #28106e40;
+  min-height: 100%;
+  padding: 28px max(22px, 50% - 700px) 40px;
+}
+
+main:has( > .xd) {
+  flex-direction: column;
+  max-width: none;
+  padding: 0;
+  display: flex;
+}
+
+main:has( > .xd) > .xd {
+  flex: 1;
 }
 
 [data-theme="dark"] .xd {
@@ -7668,9 +7678,21 @@ button[data-busy]:not(.btn) > * {
 }
 
 .xd-qa {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   display: grid;
+}
+
+@media (max-width: 1100px) {
+  .xd-qa {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .xd-qa {
+    grid-template-columns: 1fr;
+  }
 }
 
 .xd-qa > form, .xd-qa > form > button, .xd-qa > a {
@@ -7770,10 +7792,16 @@ button[data-busy]:not(.btn) > * {
 }
 
 .xd-g {
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-top: 18px;
   display: grid;
+}
+
+@media (max-width: 760px) {
+  .xd-g {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .xd-c {
@@ -7965,8 +7993,7 @@ button[data-busy]:not(.btn) > * {
 
 @media (max-width: 640px) {
   .xd {
-    border-radius: 22px;
-    padding: 16px 14px 28px;
+    padding: 18px 14px 28px;
   }
 
   .xd h1 {
