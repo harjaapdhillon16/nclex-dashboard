@@ -8192,6 +8192,140 @@ main:has( > .xd) > .xd {
   color: #ffc9a1;
 }
 
+[data-course-theme] > div {
+  --foreground: #fff;
+  --text-secondary: #ead9ff;
+  --text-muted: #ffffffb3;
+  --border: #fff3;
+  --border-subtle: #ffffff1f;
+  --border-strong: #ffffff59;
+  --surface: #ffffff1f;
+  --surface-muted: #ffffff24;
+  --surface-raised: #ffffff29;
+  --accent: #ffc9a1;
+  --accent-strong: #fff;
+  --accent-subtle: #ffc9a133;
+  --accent-foreground: #fff;
+  color: var(--foreground);
+  background-color: #0000;
+  background-image: radial-gradient(800px 460px at 90% -8%, #ff8a3d61, #0000 62%), radial-gradient(640px 560px at -10% 42%, #2ee6a629, #0000 62%), linear-gradient(165deg, #4b23c9, #7a35e0 55%, #c2358f);
+  background-position: 0 0, 0 0, 0 0;
+  background-repeat: repeat, repeat, repeat;
+  background-size: auto, auto, auto;
+  background-attachment: fixed;
+  background-origin: padding-box, padding-box, padding-box;
+  background-clip: border-box, border-box, border-box;
+}
+
+[data-course-theme] main .xd {
+  background: none;
+}
+
+[data-course-theme] main :is(.panel, .bg-surface, .bg-background, input, select, textarea, dialog, [role="dialog"], [role="menu"], [role="listbox"], table) {
+  --foreground: #241a4a;
+  --text-secondary: #74699c;
+  --text-muted: #9a8fc4;
+  --border: #ece6fb;
+  --border-subtle: #f3eefd;
+  --border-strong: #d9cff5;
+  --surface: #fff;
+  --surface-muted: #f5f0ff;
+  --surface-raised: #fff;
+  --background: #fff;
+  --accent: #6a2fe0;
+  --accent-strong: #5420c4;
+  --accent-subtle: #6a2fe01a;
+  --accent-foreground: #fff;
+  color: var(--foreground);
+}
+
+[data-theme="dark"] [data-course-theme] main :is(.panel, .bg-surface, .bg-background, input, select, textarea, dialog, [role="dialog"], [role="menu"], [role="listbox"], table) {
+  --foreground: #f3efff;
+  --text-secondary: #b2a8dc;
+  --text-muted: #9a8fc4;
+  --border: #37297a;
+  --border-subtle: #2f2368;
+  --border-strong: #4a3a99;
+  --surface: #241a4f;
+  --surface-muted: #2d2160;
+  --surface-raised: #2a1f5a;
+  --background: #241a4f;
+  --accent: #b99bff;
+  --accent-strong: #d4c2ff;
+  --accent-subtle: #b99bff29;
+  --accent-foreground: #1e1445;
+}
+
+[data-course-theme] main .panel {
+  border-color: #0000;
+  border-radius: 20px;
+  box-shadow: 0 10px 22px #14083c38;
+}
+
+[data-course-theme] main .btn-primary {
+  color: #fff;
+  background: linear-gradient(135deg, #ff8a3d, #ff4d8d);
+  box-shadow: 0 8px 18px #ff4d8d4d;
+}
+
+[data-course-theme] main .btn-primary:hover {
+  background: linear-gradient(135deg, #ff9a55, #ff5f99);
+}
+
+[data-course-theme] main .btn-secondary {
+  color: #fff;
+  background: #ffffff24;
+  border-color: #ffffff47;
+}
+
+[data-course-theme] main .btn-secondary:hover {
+  background: #ffffff3d;
+}
+
+[data-course-theme] main :is(.panel, .bg-surface, dialog, [role="dialog"]) .btn-secondary {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+[data-course-theme] main :is(.panel, .bg-surface, dialog, [role="dialog"]) .btn-secondary:hover {
+  background: var(--surface-muted);
+}
+
+[data-course-theme] main :is(h1, h2) {
+  text-shadow: 0 2px 18px #14083c40;
+}
+
+[data-course-theme] main :is(.panel, .bg-surface) :is(h1, h2) {
+  text-shadow: none;
+}
+
+[data-course-theme] main .bg-accent {
+  color: #fff;
+  background: linear-gradient(135deg, #ff8a3d, #ff4d8d);
+  border-color: #0000;
+}
+
+[data-course-theme] main :is(.panel, .bg-surface, dialog, [role="dialog"]) .bg-accent {
+  background: var(--accent);
+}
+
+[data-course-theme] main :is(.text-emerald-500, .text-emerald-600, .text-emerald-700, .text-green-600):not(:is(.panel, .bg-surface, dialog) *) {
+  color: #8ff7cf;
+}
+
+[data-course-theme] main :is(.text-amber-500, .text-amber-600, .text-amber-700):not(:is(.panel, .bg-surface, dialog) *) {
+  color: #ffd98a;
+}
+
+[data-course-theme] main :is(.text-rose-500, .text-rose-600, .text-rose-700, .text-red-600):not(:is(.panel, .bg-surface, dialog) *) {
+  color: #ffb3c4;
+}
+
+[data-course-theme] > div > footer {
+  border-top-color: #ffffff1f;
+}
+
 @property --tw-translate-x {
   syntax: "*";
   inherits: false;

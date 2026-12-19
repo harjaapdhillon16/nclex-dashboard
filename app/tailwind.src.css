@@ -352,3 +352,48 @@ main:has(> .xd) > .xd { flex: 1; }
 [data-course-theme] > div > header + div { background: #4a22c4; border-bottom-color: rgb(255 255 255 / .12); }
 [data-course-theme] > div > header + div p, [data-course-theme] > div > header + div p * { color: #ead9ff; }
 [data-course-theme] > div > header + div a { color: #ffc9a1; }
+
+/* Purple course theme, content area: every course page (not only the dashboard) sits on the prototype's
+   purple gradient. Text directly on purple is light; cards, inputs, menus and dialogs switch back to the
+   prototype's card palette (white / deep purple in dark mode). */
+[data-course-theme] > div {
+  --foreground: #fff; --text-secondary: #ead9ff; --text-muted: rgb(255 255 255 / .7);
+  --border: rgb(255 255 255 / .2); --border-subtle: rgb(255 255 255 / .12); --border-strong: rgb(255 255 255 / .35);
+  --surface: rgb(255 255 255 / .12); --surface-muted: rgb(255 255 255 / .14); --surface-raised: rgb(255 255 255 / .16);
+  --accent: #ffc9a1; --accent-strong: #fff; --accent-subtle: rgb(255 201 161 / .2); --accent-foreground: #fff;
+  color: var(--foreground);
+  background:
+    radial-gradient(800px 460px at 90% -8%, rgb(255 138 61 / .38), transparent 62%),
+    radial-gradient(640px 560px at -10% 42%, rgb(46 230 166 / .16), transparent 62%),
+    linear-gradient(165deg, #4b23c9, #7a35e0 55%, #c2358f);
+  background-attachment: fixed;
+}
+[data-course-theme] main .xd { background: none; }
+[data-course-theme] main :is(.panel, .bg-surface, .bg-background, input, select, textarea, dialog, [role="dialog"], [role="menu"], [role="listbox"], table) {
+  --foreground: #241a4a; --text-secondary: #74699c; --text-muted: #9a8fc4;
+  --border: #ece6fb; --border-subtle: #f3eefd; --border-strong: #d9cff5;
+  --surface: #fff; --surface-muted: #f5f0ff; --surface-raised: #fff; --background: #fff;
+  --accent: #6a2fe0; --accent-strong: #5420c4; --accent-subtle: rgb(106 47 224 / .1); --accent-foreground: #fff;
+  color: var(--foreground);
+}
+[data-theme="dark"] [data-course-theme] main :is(.panel, .bg-surface, .bg-background, input, select, textarea, dialog, [role="dialog"], [role="menu"], [role="listbox"], table) {
+  --foreground: #f3efff; --text-secondary: #b2a8dc; --text-muted: #9a8fc4;
+  --border: #37297a; --border-subtle: #2f2368; --border-strong: #4a3a99;
+  --surface: #241a4f; --surface-muted: #2d2160; --surface-raised: #2a1f5a; --background: #241a4f;
+  --accent: #b99bff; --accent-strong: #d4c2ff; --accent-subtle: rgb(185 155 255 / .16); --accent-foreground: #1e1445;
+}
+[data-course-theme] main .panel { border-color: transparent; border-radius: 20px; box-shadow: 0 10px 22px rgb(20 8 60 / .22); }
+[data-course-theme] main .btn-primary { background: linear-gradient(135deg, #ff8a3d, #ff4d8d); color: #fff; box-shadow: 0 8px 18px rgb(255 77 141 / .3); }
+[data-course-theme] main .btn-primary:hover { background: linear-gradient(135deg, #ff9a55, #ff5f99); }
+[data-course-theme] main .btn-secondary { background: rgb(255 255 255 / .14); border-color: rgb(255 255 255 / .28); color: #fff; }
+[data-course-theme] main .btn-secondary:hover { background: rgb(255 255 255 / .24); }
+[data-course-theme] main :is(.panel, .bg-surface, dialog, [role="dialog"]) .btn-secondary { background: var(--surface); border-color: var(--border); color: var(--foreground); }
+[data-course-theme] main :is(.panel, .bg-surface, dialog, [role="dialog"]) .btn-secondary:hover { background: var(--surface-muted); }
+[data-course-theme] main :is(h1, h2) { text-shadow: 0 2px 18px rgb(20 8 60 / .25); }
+[data-course-theme] main :is(.panel, .bg-surface) :is(h1, h2) { text-shadow: none; }
+[data-course-theme] main .bg-accent { background: linear-gradient(135deg, #ff8a3d, #ff4d8d); border-color: transparent; color: #fff; }
+[data-course-theme] main :is(.panel, .bg-surface, dialog, [role="dialog"]) .bg-accent { background: var(--accent); }
+[data-course-theme] main :is(.text-emerald-500, .text-emerald-600, .text-emerald-700, .text-green-600):not(:is(.panel, .bg-surface, dialog) *) { color: #8ff7cf; }
+[data-course-theme] main :is(.text-amber-500, .text-amber-600, .text-amber-700):not(:is(.panel, .bg-surface, dialog) *) { color: #ffd98a; }
+[data-course-theme] main :is(.text-rose-500, .text-rose-600, .text-rose-700, .text-red-600):not(:is(.panel, .bg-surface, dialog) *) { color: #ffb3c4; }
+[data-course-theme] > div > footer { border-top-color: rgb(255 255 255 / .12); }
