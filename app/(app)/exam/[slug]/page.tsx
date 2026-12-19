@@ -4,7 +4,10 @@ import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { Activity, ArrowRight, BarChart3, Bed, BookOpen, Brain, Calendar, ChevronRight, ClipboardList, FileCheck2, FileText, Flame, FlaskConical, Gauge, HeartPulse, Info, Layers, PenLine, Pill, ShieldCheck, Stethoscope, Target, Users, Video, type LucideIcon } from "lucide-react";
 import { db } from "@/lib/db";
-import { enrollments, exams } from "@/lib/db/schema";
+import { enrollments, examCategories, exams } from "@/lib/db/schema";
+import { getAccess, PREMIUM_TEST_KINDS } from "@/lib/access";
+import { examMenuType } from "@/components/exam-menu";
+import { CourseDashboard } from "./_course-dashboard";
 import { requireUser } from "@/lib/auth";
 import { startCustomTestAction } from "../../actions";
 import { examAnalytics } from "@/lib/tests";
@@ -70,8 +73,17 @@ function Tile({ tone, icon: Icon, title, sub, className = "" }: { tone: string; 
 
 export default async function ExamHomePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
-  if (!exam) notFound();
+  const [user, [row]] = await Promise.all([
+    requireUser(),
+    db
+      .select({ exam: exams, categorySlug: examCategories.slug, categoryName: examCategories.name })
+      .from(exams)
+      .innerJoin(examCategories, eq(examCategories.id, exams.categoryId))
+      .where(eq(exams.slug, slug))
+      .limit(1),
+  ]);
+  if (!row) notFound();
+  const { exam } = row;
 
   const [[enrollment], stats, path, papers] = await Promise.all([
     db.select().from(enrollments).where(and(eq(enrollments.userId, user.id), eq(enrollments.examId, exam.id))).limit(1),
@@ -108,6 +120,30 @@ export default async function ExamHomePage({ params }: { params: Promise<{ slug:
   const rankedUnits: Unit[] = [...touched, ...untouched];
 
   const recent = stats.recentTests.slice(0, 3);
+
+  // Every course except NCLEX-RN and NCLEX-PN uses the prototype's course dashboard.
+  if (exam.slug !== "nclex-rn" && exam.slug !== "nclex-pn") {
+    const access = await getAccess(user);
+    return (
+      <CourseDashboard
+        exam={exam}
+        categoryName={row.categoryName}
+        type={examMenuType({ slug: exam.slug, categorySlug: row.categorySlug })}
+        units={units}
+        bankTotal={bank.total}
+        lessons={totals.lessons}
+        answered={totals.attempts}
+        accuracy={stats.accuracy || 0}
+        readiness={est.headline}
+        daysUntilTarget={daysUntilTarget}
+        hasFullAccess={access.hasFullAccess}
+        premiumKinds={PREMIUM_TEST_KINDS}
+        earlyAccess={path.isEarlyAccess}
+        papers={papers.map((x) => ({ id: x.id, title: x.title }))}
+        recent={recent.map((t) => ({ id: t.id, name: t.name, n: t.n, status: t.status }))}
+      />
+    );
+  }
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
