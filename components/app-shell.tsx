@@ -64,6 +64,7 @@ export type ShellExam = {
   name: string;
   shortName: string;
   categorySlug?: string;
+  categoryName?: string;
   /** Whether this exam has case studies (controls the "Case studies" tool link). */
   hasCases?: boolean;
   /** Whether this course has cheat sheets / a medical image library (controls the tool links). */
@@ -83,6 +84,19 @@ const TEXT_SCALES = [
 ];
 
 const ADD_COURSE = "__add__";
+
+/** Courses that keep the standard blue look; every other course page uses the prototype's purple course theme. */
+const STANDARD_THEME_COURSES = new Set(["nclex-rn", "nclex-pn"]);
+
+/** Sidebar emoji per menu label in the purple course theme (from the qrexq-landing prototype). */
+const NAV_EMOJI: Record<string, string> = {
+  Dashboard: "🏠", Subjects: "📚", Skills: "🎯", "Question Bank": "❓", "Create Custom Test": "🛠️", "Saved Questions": "🔖",
+  "Practice Tests": "📝", "Practice Sets": "📝", Quizzes: "✏️", "Full-Length Tests": "🖥️", "Mock Tests": "🖥️", "Readiness Exam": "⏱️",
+  "Clinical Cases": "🧪", "Medical Images": "🩻", "Previous Tests": "📄", Performance: "📊", "Study Books": "📖", "Study Guides": "📖",
+  Notes: "🗒️", "Cheat Sheets": "🧾", Vocabulary: "🔤", Flashcards: "🗂️", Videos: "🎬", "Study Schedule": "📅", "Study Strategy": "💡",
+  "Success Stories": "⭐", "AI Tutor": "🤖", "Study Group": "👥", Listening: "🎧", Reading: "📖", Writing: "✍️", Speaking: "🎤",
+};
+const navEmoji = (label: string) => NAV_EMOJI[label] ?? (label.startsWith("After") ? "💙" : "⚡");
 
 export function AppShell({
   user,
@@ -218,6 +232,7 @@ export function AppShell({
   type NavItem = { href: string; label: string; icon: typeof Activity; children?: NavChild[]; module?: string };
   // Per-course menu (Practice, Review, Resources, Help), shaped by the course type; see components/exam-menu.ts.
   const navGroups = buildExamMenu(currentExam);
+  const courseTheme = !inAdmin && pathname.startsWith("/exam/") && !STANDARD_THEME_COURSES.has(currentExam.slug);
   // Exactly one item is highlighted: the link that matches the current address most closely.
   const examHome = `/exam/${slug}`;
   const activeExamHref = (() => {
@@ -338,7 +353,7 @@ export function AppShell({
     if (!item.children?.length) {
       return (
         <Link key={item.href} href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={rowCls}>
-          {loading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Icon className="h-4 w-4 shrink-0" />}
+          {loading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : courseTheme ? <span className="qx-emoji" aria-hidden>{navEmoji(item.label)}</span> : <Icon className="h-4 w-4 shrink-0" />}
           {item.label}
         </Link>
       );
@@ -346,9 +361,9 @@ export function AppShell({
     const open = openGroups[item.href] ?? active;
     return (
       <div key={item.href}>
-        <div className={`${rowCls} pr-1.5`}>
+        <div className={`${rowCls} pr-1.5`} data-current={active ? "true" : undefined}>
           <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className="flex min-w-0 flex-1 items-center gap-3">
-            {loading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Icon className="h-4 w-4 shrink-0" />}
+            {loading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : courseTheme ? <span className="qx-emoji" aria-hidden>{navEmoji(item.label)}</span> : <Icon className="h-4 w-4 shrink-0" />}
             <span className="truncate">{item.label}</span>
           </Link>
           <button
@@ -389,6 +404,16 @@ export function AppShell({
   const renderSidebarContent = (onNavigate?: () => void) => (
     <div className="flex h-full flex-col justify-between text-sidebar-fg">
       <div className="space-y-5 overflow-y-auto px-3 py-5">
+        {courseTheme ? (
+          <div className="px-1">
+            <Link href="/dashboard" onClick={onNavigate} className="qx-back">
+              &larr; All courses
+            </Link>
+            <Link href={`/exam/${currentExam.slug}`} onClick={onNavigate} className="qx-logo">
+              QREXq<small>{currentExam.categoryName?.replace(/ Examinations$/, "") ?? "Exam preparation"}</small>
+            </Link>
+          </div>
+        ) : (
         <div className="px-2">
           <Link href="/dashboard" onClick={onNavigate} className="flex items-center gap-2.5 text-lg font-bold text-white">
             <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/15">
@@ -402,6 +427,7 @@ export function AppShell({
             </div>
           </Link>
         </div>
+        )}
 
         {inAdmin ? (
           <>
@@ -422,7 +448,7 @@ export function AppShell({
             <div className="px-1">
               <label
                 htmlFor="sidebar-exam-switch"
-                className="mb-1 block px-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-muted"
+                className="mb-1 block px-1 [[data-course-theme]_&]:sr-only text-[10px] font-semibold uppercase tracking-wider text-sidebar-muted"
               >
                 Course
               </label>
@@ -449,7 +475,7 @@ export function AppShell({
             <Link
               href={`/exam/${slug}/create`}
               onClick={onNavigate}
-              className="flex items-center justify-center gap-2 rounded-xl bg-[#5b4ee6] px-3 py-2.5 text-sm font-bold text-white shadow-[0_3px_0_#3f33b3] transition hover:bg-[#6a5ef0] active:translate-y-px active:shadow-none"
+              className="qx-create flex items-center justify-center gap-2 rounded-xl bg-[#5b4ee6] px-3 py-2.5 text-sm font-bold text-white shadow-[0_3px_0_#3f33b3] transition hover:bg-[#6a5ef0] active:translate-y-px active:shadow-none"
             >
               <Plus className="h-4 w-4" />
               Create Test
@@ -474,7 +500,7 @@ export function AppShell({
       </div>
 
       <div className="space-y-1 border-t border-white/10 p-3">
-        {access.status === "trial" && (
+        {access.status === "trial" && !courseTheme && (
           <Link
             href="/plans"
             onClick={onNavigate}
@@ -489,7 +515,17 @@ export function AppShell({
             </span>
           </Link>
         )}
-        {access.status === "free" && (
+        {courseTheme && (access.status === "free" || access.status === "trial") && (
+          <div className="qx-up">
+            {access.status === "trial"
+              ? `Free study pass: ${access.daysLeft} day${access.daysLeft === 1 ? "" : "s"} left. Upgrade to keep instant access to all content and features.`
+              : "Upgrade your membership to get instant access to all content and features."}
+            <Link href="/plans" onClick={onNavigate} className="qx-up-btn">
+              Upgrade
+            </Link>
+          </div>
+        )}
+        {access.status === "free" && !courseTheme && (
           <Link
             href="/plans"
             onClick={onNavigate}
@@ -540,7 +576,7 @@ export function AppShell({
   );
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
+    <div className="flex min-h-screen bg-background text-foreground" data-course-theme={courseTheme ? "" : undefined}>
       <aside className="no-print hidden bg-sidebar lg:fixed lg:inset-y-0 lg:flex lg:w-64 lg:flex-col">
         {renderSidebarContent()}
       </aside>
@@ -606,6 +642,11 @@ export function AppShell({
             >
               {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
+            {courseTheme && (
+              <Link href="/profile" className="qx-av" title="Profile & goals" aria-label="Profile & goals">
+                {user.name.trim().charAt(0).toUpperCase() || "?"}
+              </Link>
+            )}
           </div>
         </header>
 
