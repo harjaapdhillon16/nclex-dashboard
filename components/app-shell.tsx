@@ -87,6 +87,7 @@ const ADD_COURSE = "__add__";
 export function AppShell({
   user,
   enrolledExams,
+  catalogExams = [],
   access,
   unreadNotifications = 0,
   activeExamSlug,
@@ -94,6 +95,8 @@ export function AppShell({
 }: {
   user: ShellUser;
   enrolledExams: ShellExam[];
+  /** Every published course (light data), so a course opened from anywhere shows in the sidebar. */
+  catalogExams?: ShellExam[];
   access: ShellAccess;
   unreadNotifications?: number;
   activeExamSlug?: string;
@@ -146,10 +149,19 @@ export function AppShell({
   // Sidebar dropdowns the learner opened or closed by hand (otherwise the active one is open).
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const currentExam =
-    enrolledExams.find((e) => e.slug === activeExamSlug) ??
-    enrolledExams.find((e) => pathname.includes(`/exam/${e.slug}`)) ??
-    enrolledExams[0] ?? { id: 0, slug: "nclex-rn", name: "NCLEX-RN", shortName: "NCLEX-RN" };
+  // The course in the address (/exam/<slug>/…) decides the sidebar. The shell's course list is loaded once and
+  // is not reloaded on in-app navigation, so a course just opened (and enrolled) may be missing from it: fall back
+  // to the full catalogue, and remember the last course for pages outside /exam (dashboard, profile, …).
+  const pathSlug = activeExamSlug ?? pathname.match(/^\/exam\/([^/?#]+)/)?.[1];
+  const [lastSlug, setLastSlug] = useState<string | undefined>(pathSlug);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (pathSlug) setLastSlug(pathSlug);
+  }, [pathSlug]);
+  const wantedSlug = pathSlug ?? lastSlug;
+  const findExam = (slug?: string) => (slug ? enrolledExams.find((e) => e.slug === slug) ?? catalogExams.find((e) => e.slug === slug) : undefined);
+  const currentExam = findExam(wantedSlug) ?? enrolledExams[0] ?? { id: 0, slug: "nclex-rn", name: "NCLEX-RN", shortName: "NCLEX-RN" };
+  const courseOptions = enrolledExams.some((e) => e.slug === currentExam.slug) ? enrolledExams : [currentExam, ...enrolledExams];
 
   const isStaff = user.role !== "student";
   const inAdmin = pathname.startsWith("/admin");
@@ -423,7 +435,7 @@ export function AppShell({
                 }}
                 className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-medium text-white outline-none focus:border-white/40"
               >
-                {enrolledExams.map((ex) => (
+                {courseOptions.map((ex) => (
                   <option key={ex.slug} value={ex.slug} className="text-slate-900">
                     {ex.name}
                   </option>

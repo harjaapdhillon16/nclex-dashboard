@@ -124,9 +124,20 @@ export async function getShellData() {
     .from(notifications)
     .where(and(eq(notifications.userId, user.id), sql`${notifications.readAt} is null`));
 
+  // Every published course, light data only (no counts), so the sidebar can follow a course the learner
+  // opens before the shell reloads its enrolled list.
+  const catalogRows = await db
+    .select({ id: exams.id, slug: exams.slug, name: exams.name, shortName: exams.shortName, features: exams.features, categorySlug: examCategories.slug })
+    .from(exams)
+    .innerJoin(examCategories, eq(examCategories.id, exams.categoryId))
+    .where(eq(exams.status, "published"))
+    .orderBy(asc(exams.displayOrder));
+  const catalogExams: ShellExam[] = catalogRows.map(toShell);
+
   return {
     user,
     shellUser,
+    catalogExams,
     access,
     unreadNotifications: Number(unreadRow?.n ?? 0),
     enrolledExams,
