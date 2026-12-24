@@ -572,3 +572,63 @@ export const examPapers = pgTable("exam_papers", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => [index("exam_papers_exam_idx").on(t.examId, t.status)]);
+
+/* ---------------- course syllabus & written study notes ---------------- */
+/** A written, illustrated study note (sanitised HTML). One note can serve several courses. */
+export const studyNotes = pgTable("study_notes", {
+  id: serial("id").primaryKey(),
+  /** Hash of the note's text, so the same note is stored once and re-imports never duplicate it. */
+  contentHash: text("content_hash").notNull().unique(),
+  title: text("title").notNull(),
+  html: text("html").notNull(),
+  readMinutes: integer("read_minutes"),
+  /** False when the note itself says its topic-specific source has not been checked. */
+  sourceVerified: boolean("source_verified").notNull().default(true),
+  status: text("status").notNull().default("draft"), // draft | published
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [index("study_notes_status_idx").on(t.status)]);
+
+/** The full study syllabus per course: subject → topics. Separate from `taxonomy`, which files questions. */
+export const syllabusTopics = pgTable("syllabus_topics", {
+  id: serial("id").primaryKey(),
+  examId: integer("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
+  subject: text("subject").notNull(),
+  subjectOrder: integer("subject_order").notNull().default(0),
+  name: text("name").notNull(),
+  topicOrder: integer("topic_order").notNull().default(0),
+  noteId: integer("note_id").references(() => studyNotes.id, { onDelete: "set null" }),
+}, (t) => [
+  uniqueIndex("syllabus_exam_subject_name_idx").on(t.examId, t.subject, t.name),
+  index("syllabus_order_idx").on(t.examId, t.subjectOrder, t.topicOrder),
+  index("syllabus_note_idx").on(t.noteId),
+]);
+
+export const syllabusProgress = pgTable("syllabus_progress", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  topicId: integer("topic_id").notNull().references(() => syllabusTopics.id, { onDelete: "cascade" }),
+  studiedAt: timestamp("studied_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.topicId] })]);
+
+/** Days a learner has ticked off on their study schedule. */
+export const scheduleChecks = pgTable("schedule_checks", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  examId: integer("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
+  day: date("day").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.examId, t.day] })]);
+
+/* ---------------- study groups ---------------- */
+export const studyGroupMembers = pgTable("study_group_members", {
+  examId: integer("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  joinedAt: timestamp("joined_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.examId, t.userId] })]);
+
+export const studyGroupPosts = pgTable("study_group_posts", {
+  id: serial("id").primaryKey(),
+  examId: integer("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("study_group_posts_exam_idx").on(t.examId, t.createdAt)]);

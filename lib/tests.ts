@@ -45,6 +45,8 @@ export type TestConfig = {
   showResults?: "immediately" | "after_close" | "never";
   closesAt?: string | null;
   showRationale?: boolean;
+  /** Set when this test is one section of a real-format exam (see lib/exam-sittings.ts). */
+  sitting?: { id: string; format: string; section: number };
 };
 
 /** True while a paper's results are held back from the student. */
@@ -239,10 +241,20 @@ export async function createTest(userId: string, exam: Exam, kind: TestKind, cfg
     name ?? autoName ??
     ({ custom: "Custom test", tutorial: "Practice set", topic: "Topic test", system: "System test", incorrect: "Incorrect questions", marked: "Marked questions", unanswered: "Unanswered questions", weak: "Weak-area test", assessment: "100-Question Assessment", mock: cfg.adaptive ? "Adaptive mock exam" : "Full-length mock exam", adaptive: "Adaptive test", diagnostic: "Diagnostic assessment", readiness: cfg.adaptive ? "NCLEX-RN Readiness Examination" : "Readiness assessment", case_study: "Case study" } as Record<TestKind, string>)[kind];
 
-  const [row] = await db.insert(tests).values({ userId, examId: exam.id, name: label, kind, mode: cfg.mode, config: cfg, questionIds: ids, timeLimitSec, adaptive }).returning();
-  await db.insert(testAnswers).values(ids.map((qid, i) => ({ testId: row.id, userId, questionId: qid, position: i })));
+  return insertTest({ userId, examId: exam.id, name: label, kind, mode: cfg.mode, config: cfg, questionIds: ids, timeLimitSec, adaptive });
+}
+
+/** Creates a timed test from an exact list of questions. */
+export function createFixedTest(userId: string, exam: Exam, cfg: TestConfig, name: string, ids: number[], timeLimitSec: number) {
+  return insertTest({ userId, examId: exam.id, name, kind: "custom", mode: cfg.mode, config: cfg, questionIds: ids, timeLimitSec, adaptive: null });
+}
+
+async function insertTest(values: typeof tests.$inferInsert) {
+  const { userId, examId } = values;
+  const [row] = await db.insert(tests).values(values).returning();
+  await db.insert(testAnswers).values(values.questionIds.map((qid, i) => ({ testId: row.id, userId, questionId: qid, position: i })));
   await pinVersions(row.id);
-  await db.update(enrollments).set({ lastActiveAt: new Date() }).where(and(eq(enrollments.userId, userId), eq(enrollments.examId, exam.id)));
+  await db.update(enrollments).set({ lastActiveAt: new Date() }).where(and(eq(enrollments.userId, userId), eq(enrollments.examId, examId)));
   return row;
 }
 

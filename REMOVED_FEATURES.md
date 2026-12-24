@@ -5,6 +5,14 @@ Newest entries go at the top. To restore anything, check out the files from the 
 
 ---
 
+## 2026-12-24 11:16 IST: "Study groups are coming soon" panel
+
+**Requested by:** client (from the `qrexq-multi-exam.html` prototype)  
+**Where:** `/exam/<course>/study-group`, `app/(app)/exam/[slug]/study-group/page.tsx`  
+**Last version with it:** commit `2bc0786` (`git show 2bc0786:"app/(app)/exam/[slug]/study-group/page.tsx"`)
+
+The placeholder panel and its two shortcuts (**Study schedule**, **Ask the AI tutor**) are replaced by a working study group: join, post and delete messages. Both shortcuts are still in the sidebar.
+
 ## 2026-12-19 16:26 IST: Course home redesigned for every course except NCLEX-RN and NCLEX-PN
 
 **Requested by:** client (from the `qrexq-landing.html` prototype)  

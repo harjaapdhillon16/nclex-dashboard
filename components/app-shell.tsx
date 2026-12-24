@@ -70,6 +70,7 @@ export type ShellExam = {
   /** Whether this course has cheat sheets / a medical image library (controls the tool links). */
   hasCheatSheets?: boolean;
   hasImages?: boolean;
+  hasSyllabus?: boolean;
   hasPapers?: boolean;
   /** Learning-path units (subjects) shown in the sidebar "Subjects" dropdown. */
   units?: { id: number; name: string }[];
@@ -90,6 +91,7 @@ const STANDARD_THEME_COURSES = new Set(["nclex-rn", "nclex-pn"]);
 
 /** Sidebar emoji per menu label in the purple course theme (from the qrexq-landing prototype). */
 const NAV_EMOJI: Record<string, string> = {
+  "Syllabus & Notes": "📖",
   Dashboard: "🏠", Subjects: "📚", Skills: "🎯", "Question Bank": "❓", "Create Custom Test": "🛠️", "Saved Questions": "🔖",
   "Practice Tests": "📝", "Practice Sets": "📝", Quizzes: "✏️", "Full-Length Tests": "🖥️", "Mock Tests": "🖥️", "Readiness Exam": "⏱️",
   "Clinical Cases": "🧪", "Medical Images": "🩻", "Previous Tests": "📄", Performance: "📊", "Study Books": "📖", "Study Guides": "📖",
@@ -269,6 +271,7 @@ export function AppShell({
         { href: "/admin/content#new-material", label: "Add a lesson or cheat sheet" },
         { href: "/admin/content#materials", label: "All lessons & cheat sheets" },
         { href: "/admin/content#flashcards", label: "Flashcards" },
+        { href: "/admin/study-notes", label: "Syllabus study notes" },
       ],
     },
     {

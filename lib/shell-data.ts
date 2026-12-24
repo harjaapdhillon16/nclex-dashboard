@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { enrollments, examCategories, exams, medicalImages, notifications, studyMaterials, taxonomy, users, examPapers } from "@/lib/db/schema";
+import { enrollments, examCategories, exams, medicalImages, notifications, studyMaterials, syllabusTopics, taxonomy, users, examPapers } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { getAccess } from "@/lib/access";
 import type { ShellExam, ShellUser } from "@/components/app-shell";
@@ -11,7 +11,8 @@ import { expireSubscriptionIfNeeded } from "@/lib/billing";
 export async function getShellData() {
   const user = await requireUser();
 
-  const enrolledRows = await db
+  const syllabusRows = db.selectDistinct({ examId: syllabusTopics.examId }).from(syllabusTopics);
+  const enrolledQuery = db
     .select({
       id: exams.id,
       slug: exams.slug,
@@ -26,6 +27,8 @@ export async function getShellData() {
     .innerJoin(examCategories, eq(examCategories.id, exams.categoryId))
     .where(and(eq(enrollments.userId, user.id), eq(exams.status, "published")))
     .orderBy(asc(exams.displayOrder));
+  const [enrolledRows, withSyllabus] = await Promise.all([enrolledQuery, syllabusRows]);
+  const syllabusExams = new Set(withSyllabus.map((r) => r.examId));
 
   const toShell = (r: (typeof enrolledRows)[number]): ShellExam => ({
     id: r.id,
@@ -35,6 +38,7 @@ export async function getShellData() {
     categorySlug: r.categorySlug,
     categoryName: r.categoryName,
     hasCases: !!r.features?.caseStudies,
+    hasSyllabus: syllabusExams.has(r.id),
   });
   let enrolledExams: ShellExam[] = enrolledRows.map(toShell);
   if (enrolledExams.length === 0) {

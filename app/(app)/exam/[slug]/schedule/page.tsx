@@ -3,13 +3,15 @@ import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { ArrowRight, CalendarDays, CheckCircle2, Target } from "lucide-react";
 import { db } from "@/lib/db";
-import { enrollments, exams } from "@/lib/db/schema";
+import { enrollments, exams, scheduleChecks } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { daysUntil, getLearningPath } from "@/lib/learning-path";
 import { SectionHeading } from "../_ui";
+import { toggleScheduleDayAction } from "../study-actions";
 
 type DayPlan = { day: number; date: Date; units: { id: number; name: string; questions: number }[]; questions: number; lessons: number; review?: boolean };
 
+const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const fmt = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
 export default async function StudySchedulePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -17,10 +19,12 @@ export default async function StudySchedulePage({ params }: { params: Promise<{ 
   const [user, [exam]] = await Promise.all([requireUser(), db.select().from(exams).where(eq(exams.slug, slug)).limit(1)]);
   if (!exam) notFound();
 
-  const [[enrollment], { units, bank }] = await Promise.all([
+  const [[enrollment], { units, bank }, checks] = await Promise.all([
     db.select().from(enrollments).where(and(eq(enrollments.userId, user.id), eq(enrollments.examId, exam.id))).limit(1),
     getLearningPath(user.id, exam),
+    db.select({ day: scheduleChecks.day }).from(scheduleChecks).where(and(eq(scheduleChecks.userId, user.id), eq(scheduleChecks.examId, exam.id))),
   ]);
+  const done = new Set(checks.map((c) => c.day));
   const target = enrollment?.targetDate ?? user.targetExamDate;
   const left = daysUntil(target);
 
@@ -117,9 +121,25 @@ export default async function StudySchedulePage({ params }: { params: Promise<{ 
           <div className="panel divide-y divide-border overflow-hidden">
             {wk.map((d) => (
               <div key={d.day} className="grid grid-cols-1 gap-1 px-4 py-3 sm:grid-cols-12 sm:items-center sm:gap-4">
-                <div className="sm:col-span-3">
-                  <div className="text-sm font-semibold">Day {d.day}</div>
-                  <div className="text-[11px] muted">{fmt(d.date)}</div>
+                <div className="flex items-center gap-3 sm:col-span-3">
+                  <form action={toggleScheduleDayAction}>
+                    <input type="hidden" name="examSlug" value={exam.slug} />
+                    <input type="hidden" name="day" value={dayKey(d.date)} />
+                    <input type="hidden" name="done" value={done.has(dayKey(d.date)) ? "0" : "1"} />
+                    <button
+                      type="submit"
+                      role="checkbox"
+                      aria-checked={done.has(dayKey(d.date))}
+                      aria-label={`${fmt(d.date)} done`}
+                      className={`grid h-6 w-6 place-items-center rounded-md border text-sm font-bold ${done.has(dayKey(d.date)) ? "border-accent bg-accent text-white" : "border-border bg-surface hover:border-accent"}`}
+                    >
+                      {done.has(dayKey(d.date)) ? "✓" : ""}
+                    </button>
+                  </form>
+                  <div>
+                    <div className="text-sm font-semibold">Day {d.day}</div>
+                    <div className="text-[11px] muted">{fmt(d.date)}</div>
+                  </div>
                 </div>
                 <div className="space-y-0.5 sm:col-span-7">
                   {d.review ? (

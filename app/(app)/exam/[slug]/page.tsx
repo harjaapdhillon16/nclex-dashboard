@@ -8,6 +8,7 @@ import { enrollments, examCategories, exams } from "@/lib/db/schema";
 import { getAccess, PREMIUM_TEST_KINDS } from "@/lib/access";
 import { examMenuType } from "@/components/exam-menu";
 import { CourseDashboard } from "./_course-dashboard";
+import { syllabusSubjects } from "@/lib/syllabus";
 import { requireUser } from "@/lib/auth";
 import { startCustomTestAction } from "../../actions";
 import { examAnalytics } from "@/lib/tests";
@@ -123,15 +124,17 @@ export default async function ExamHomePage({ params }: { params: Promise<{ slug:
 
   // Every course except NCLEX-RN and NCLEX-PN uses the prototype's course dashboard.
   if (exam.slug !== "nclex-rn" && exam.slug !== "nclex-pn") {
-    const access = await getAccess(user);
+    const [access, subjects] = await Promise.all([getAccess(user), syllabusSubjects(exam.id, user.id)]);
+    const syllabus = subjects.reduce((a, s) => ({ topics: a.topics + s.topics, notes: a.notes + s.notes, studied: a.studied + s.studied }), { topics: 0, notes: 0, studied: 0 });
     return (
       <CourseDashboard
+        syllabus={syllabus.topics ? syllabus : null}
         exam={exam}
         categoryName={row.categoryName}
         type={examMenuType({ slug: exam.slug, categorySlug: row.categorySlug })}
         units={units}
         bankTotal={bank.total}
-        lessons={totals.lessons}
+        lessons={totals.lessons + syllabus.notes}
         answered={totals.attempts}
         accuracy={stats.accuracy || 0}
         readiness={est.headline}

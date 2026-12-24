@@ -10,6 +10,8 @@ import { publishedPapers } from "@/lib/papers";
 import { examMenuType } from "@/components/exam-menu";
 import type { TestKind } from "@/lib/db/schema";
 import { startCustomTestAction } from "../../../actions";
+import { plannedFormats } from "@/lib/exam-sittings";
+import { ExamFormats } from "./_formats";
 
 export const metadata = { title: "Practice tests" };
 
@@ -33,10 +35,11 @@ export default async function PracticeTestsPage({ params, searchParams }: { para
   const full = sp.full === "1";
   const type = examMenuType({ slug, categorySlug: row.categorySlug });
 
-  const [[{ bank }], access, papers] = await Promise.all([
+  const [[{ bank }], access, papers, realFormats] = await Promise.all([
     db.select({ bank: sql<number>`count(*)::int` }).from(questions).where(and(eq(questions.examId, exam.id), eq(questions.status, "published"))),
     getAccess(user),
     full ? publishedPapers(exam.id) : Promise.resolve([]),
+    full ? plannedFormats(exam) : Promise.resolve([]),
   ]);
 
   const mock = { count: exam.mockQuestionCount, minutes: exam.durationMinutes };
@@ -77,6 +80,8 @@ export default async function PracticeTestsPage({ params, searchParams }: { para
           {exam.name} only. {bank.toLocaleString()} questions in this bank; every test is drawn at random and no question repeats inside one test.
         </p>
       </header>
+
+      {realFormats.length > 0 && <ExamFormats slug={exam.slug} formats={realFormats} hasFullAccess={access.hasFullAccess} />}
 
       <ol className="space-y-3" aria-label={heading}>
         {formats.map((f) => {

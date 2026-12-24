@@ -21,6 +21,7 @@ const ADMIN_NAV = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/questions", label: "Questions", icon: CheckSquare },
   { href: "/admin/content", label: "Lessons & cards", icon: BookOpen },
+  { href: "/admin/study-notes", label: "Study notes", icon: BookOpen },
   { href: "/admin/cases", label: "Case studies", icon: FlaskConical },
   { href: "/admin/library", label: "Media library", icon: Images },
   { href: "/admin/media", label: "Clinical images", icon: Images },

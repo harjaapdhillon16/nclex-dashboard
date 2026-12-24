@@ -45,6 +45,8 @@ export type MenuExam = {
   categorySlug?: string;
   hasCases?: boolean;
   hasImages?: boolean;
+  /** Course has a study syllabus (subjects, topics and written notes). */
+  hasSyllabus?: boolean;
   units?: { id: number; name: string }[];
 };
 
@@ -75,6 +77,7 @@ export function buildExamMenu(exam: MenuExam): MenuGroup[] {
     icon: GraduationCap,
     children: exam.units?.length ? [{ href: `${base}/learn`, label: "All subjects" }, ...exam.units.map((u) => ({ href: `${base}/learn/${u.id}`, label: u.name }))] : undefined,
   };
+  const syllabus: MenuItem[] = exam.hasSyllabus ? [{ href: `${base}/syllabus`, label: "Syllabus & Notes", icon: Library }] : [];
   const dashboard: MenuItem = { href: base, label: "Dashboard", icon: Activity };
   const questionBank: MenuItem = { href: `${base}/review`, label: "Question Bank", icon: HelpCircle };
   const customTest: MenuItem = { href: `${base}/create`, label: "Create Custom Test", icon: Wrench };
@@ -103,7 +106,7 @@ export function buildExamMenu(exam: MenuExam): MenuGroup[] {
       return { href: unit ? `${base}/learn/${unit.id}` : `${base}/learn`, label: s.label, icon: s.icon };
     });
     return [
-      { title: "Practice", items: [dashboard, ...skillItems, { href: `${base}/practice`, label: "Practice Sets", icon: NotebookPen }, { href: `${base}/practice?full=1`, label: "Mock Tests", icon: MonitorPlay }] },
+      { title: "Practice", items: [dashboard, ...syllabus, ...skillItems, { href: `${base}/practice`, label: "Practice Sets", icon: NotebookPen }, { href: `${base}/practice?full=1`, label: "Mock Tests", icon: MonitorPlay }] },
       review,
       { title: "Resources", items: [{ href: `${base}/cheat-sheets`, label: "Vocabulary", icon: Type }, { href: `${base}/study?kind=guide`, label: "Study Guides", icon: BookOpen }, flashcards, videos, schedule, strategy, stories] },
       { title: "Help", items: [tutor, group, after] },
@@ -112,7 +115,7 @@ export function buildExamMenu(exam: MenuExam): MenuGroup[] {
 
   if (type === "coursework") {
     return [
-      { title: "Practice", items: [dashboard, subjects, questionBank, customTest, saved, { href: `${base}/practice`, label: "Quizzes", icon: PenLine }, ...cases] },
+      { title: "Practice", items: [dashboard, ...syllabus, subjects, questionBank, customTest, saved, { href: `${base}/practice`, label: "Quizzes", icon: PenLine }, ...cases] },
       review,
       { title: "Resources", items: [{ href: `${base}/study?kind=notes`, label: "Notes", icon: FileText }, flashcards, videos, schedule, strategy, ...images] },
       { title: "Help", items: [tutor, group] },
@@ -124,6 +127,7 @@ export function buildExamMenu(exam: MenuExam): MenuGroup[] {
       title: "Practice",
       items: [
         dashboard,
+        ...syllabus,
         subjects,
         questionBank,
         customTest,
