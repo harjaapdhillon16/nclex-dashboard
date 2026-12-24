@@ -1866,6 +1866,10 @@
     min-width: calc(var(--spacing) * 4);
   }
 
+  .min-w-40 {
+    min-width: calc(var(--spacing) * 40);
+  }
+
   .min-w-64 {
     min-width: calc(var(--spacing) * 64);
   }

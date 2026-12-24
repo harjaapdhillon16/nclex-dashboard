@@ -28,6 +28,7 @@ export type CourseDashboardProps = {
   premiumKinds: ReadonlySet<TestKind>;
   earlyAccess: boolean;
   papers: { id: number; title: string; questionCount?: number | null; durationMinutes?: number | null }[];
+  syllabus: { topics: number; studied: number } | null;
   recent: { id: number; name: string; n: number; status: string }[];
 };
 
@@ -107,6 +108,11 @@ export function CourseDashboard(p: CourseDashboardProps) {
       )}
 
       <div className="xd-qa">
+        {p.syllabus && (
+          <Link href={`${base}/syllabus`}>
+            <QuickCard icon="📖" bg="#e6dcff" title="Start Study" sub={`${p.syllabus.studied.toLocaleString()} of ${p.syllabus.topics.toLocaleString()} topics studied`} />
+          </Link>
+        )}
         <form action={startCustomTestAction}>
           <input type="hidden" name="examSlug" value={exam.slug} />
           <input type="hidden" name="kind" value="custom" />

@@ -24,6 +24,7 @@ import { ResultsReviewClient } from "./results-client";
 import { CatReport } from "@/components/cat-report";
 import type { CatState } from "@/lib/adaptive";
 import { withPinnedVersions } from "@/lib/question-pins";
+import { SittingProgress } from "./sitting-progress";
 
 export default async function TestResultsPage({
   params,
@@ -78,7 +79,8 @@ export default async function TestResultsPage({
   const qmap = new Map(qs.map((q) => [q.id, q]));
   const taxNames = await taxonomyNames(exam.id);
 
-  const est = (res.estimate ?? {
+  // One section says nothing about the whole exam's scaled score, so it only gets a percentage.
+  const est = ((tcfg.sitting ? null : res.estimate) ?? {
     model: "percent",
     headline: `${Math.round(res.percent)}%`,
     label: "Percent correct",
@@ -220,6 +222,8 @@ export default async function TestResultsPage({
           </form>
         </div>
       </div>
+
+      {tcfg.sitting ? <SittingProgress userId={user.id} exam={exam} sitting={tcfg.sitting} /> : null}
 
       {test.adaptive != null ? <CatReport state={test.adaptive as CatState} minutes={test.timeLimitSec ? test.timeLimitSec / 60 : undefined} /> : null}
 

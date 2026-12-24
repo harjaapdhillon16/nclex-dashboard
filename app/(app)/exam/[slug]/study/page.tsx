@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { exams, studyMaterials } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 import { taxonomyNames } from "@/lib/tests";
+import { syllabusSubjects } from "@/lib/syllabus";
 
 export default async function ExamStudyMaterialsPage({
   params,
@@ -17,7 +18,7 @@ export default async function ExamStudyMaterialsPage({
 }) {
   const { slug } = await params;
   const { kind } = await searchParams;
-  await requireUser();
+  const user = await requireUser();
 
   const [exam] = await db.select().from(exams).where(eq(exams.slug, slug)).limit(1);
   if (!exam) notFound();
@@ -29,6 +30,7 @@ export default async function ExamStudyMaterialsPage({
     .where(and(eq(studyMaterials.examId, exam.id), eq(studyMaterials.status, "published"), ne(studyMaterials.kind, "cheatsheet")))
     .orderBy(asc(studyMaterials.id));
 
+  const written = (await syllabusSubjects(exam.id, user.id)).reduce((a, s) => a + s.notes, 0);
   const filtered = kind ? mats.filter((m) => m.kind === kind) : mats;
 
   return (
@@ -50,6 +52,17 @@ export default async function ExamStudyMaterialsPage({
           puts them in order for you.
         </p>
       </div>
+
+      {written > 0 && (
+        <Link href={`/exam/${exam.slug}/syllabus`} className="panel flex items-center gap-4 border-accent/40 px-5 py-4 transition hover:border-accent">
+          <BookOpen className="h-7 w-7 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold">{written.toLocaleString()} topic notes, by subject</span>
+            <span className="block text-xs muted">Short notes with key points, exam traps and memory aids for each syllabus topic.</span>
+          </span>
+          <ChevronRight className="h-6 w-6 shrink-0 text-accent" />
+        </Link>
+      )}
 
       {/* Category Filter Tabs */}
       <div className="flex flex-wrap gap-2">
